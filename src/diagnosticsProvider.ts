@@ -90,6 +90,33 @@ export class DaggerDiagnosticsProvider {
     }
 
     /**
+     * 為 missing binding 錯誤提供建議的 @Provides 方法範例
+     */
+    generateProvidesSuggestion(typeName: string): string {
+        const simpleName = typeName.split('.').pop() || typeName;
+        return `@Provides
+${typeName} provide${simpleName}() {
+    // TODO: 實作提供邏輯
+    return new ${simpleName}();
+}`;
+    }
+
+    /**
+     * 為 missing binding 錯誤提供建議的 Module 範例
+     */
+    generateModuleSuggestion(moduleName: string, packageName: string, providesMethod: string): string {
+        return `package ${packageName};
+
+import dagger.Module;
+import dagger.Provides;
+
+@Module
+public class ${moduleName} {
+    ${providesMethod}
+}`;
+    }
+
+    /**
      * 清除所有診斷
      */
     clear() {

@@ -13,6 +13,11 @@ import { ComponentRegistry } from './componentRegistry';
 import { StubValidator } from './stubValidator';
 import { JavaSourcePathManager } from './javaSourcePathManager';
 import { StubCleaner } from './stubCleaner';
+import { DaggerHoverProvider } from './hoverProvider';
+import { DaggerInjectDefinitionProvider } from './injectDefinitionProvider';
+import { DaggerTreeViewProvider } from './daggerTreeViewProvider';
+import { HiltSupport } from './hiltSupport';
+import { BoilerplateGenerator } from './boilerplateGenerator';
 
 /**
  * VSCode 擴充功能主入口
@@ -58,6 +63,13 @@ export function activate(context: vscode.ExtensionContext) {
     const definitionProvider = new DaggerDefinitionProvider(scanner);
     const codeLensProvider = new DaggerCodeLensProvider(scanner);
     const diagnosticsProvider = new DaggerDiagnosticsProvider(workspaceRoot);
+    
+    // 新增的提供者
+    const hoverProvider = new DaggerHoverProvider(bindingAnalyzer, workspaceRoot);
+    const injectDefinitionProvider = new DaggerInjectDefinitionProvider(bindingAnalyzer);
+    const treeViewProvider = new DaggerTreeViewProvider(scanner, bindingAnalyzer);
+    const hiltSupport = new HiltSupport(workspaceRoot);
+    const boilerplateGenerator = new BoilerplateGenerator(workspaceRoot);
 
     /**
      * 掃描並生成所有存根
@@ -188,6 +200,160 @@ export function activate(context: vscode.ExtensionContext) {
         }
     );
 
+    // 註冊新的命令
+    const createComponentCommand = vscode.commands.registerCommand(
+        'daggerStubGenerator.createComponent',
+        async (uri?: vscode.Uri) => {
+            const interfaceName = await vscode.window.showInputBox({
+                prompt: '輸入 Component 介面名稱',
+                placeHolder: '例如: AppComponent'
+            });
+
+            if (!interfaceName) {
+                return;
+            }
+
+            // 獲取套件名稱
+            let packageName = '';
+            if (uri) {
+                const document = await vscode.workspace.openTextDocument(uri);
+                packageName = boilerplateGenerator.extractPackageName(document);
+            } else {
+                const activeEditor = vscode.window.activeTextEditor;
+                if (activeEditor) {
+                    packageName = boilerplateGenerator.extractPackageName(activeEditor.document);
+                }
+            }
+
+            if (!packageName) {
+                packageName = await vscode.window.showInputBox({
+                    prompt: '輸入套件名稱',
+                    placeHolder: '例如: com.example.app'
+                }) || '';
+            }
+
+            const boilerplate = boilerplateGenerator.generateComponent(interfaceName, packageName);
+            
+            // 確定檔案路徑
+            let filePath: string;
+            if (uri) {
+                filePath = path.join(path.dirname(uri.fsPath), `${interfaceName}.java`);
+            } else {
+                const activeEditor = vscode.window.activeTextEditor;
+                if (activeEditor) {
+                    filePath = path.join(path.dirname(activeEditor.document.uri.fsPath), `${interfaceName}.java`);
+                } else {
+                    filePath = path.join(workspaceRoot, 'src', 'main', 'java', ...packageName.split('.'), `${interfaceName}.java`);
+                }
+            }
+
+            await boilerplateGenerator.createFileWithBoilerplate(filePath, boilerplate);
+        }
+    );
+
+    const createSubcomponentCommand = vscode.commands.registerCommand(
+        'daggerStubGenerator.createSubcomponent',
+        async (uri?: vscode.Uri) => {
+            const interfaceName = await vscode.window.showInputBox({
+                prompt: '輸入 Subcomponent 介面名稱',
+                placeHolder: '例如: ActivitySubcomponent'
+            });
+
+            if (!interfaceName) {
+                return;
+            }
+
+            let packageName = '';
+            if (uri) {
+                const document = await vscode.workspace.openTextDocument(uri);
+                packageName = boilerplateGenerator.extractPackageName(document);
+            } else {
+                const activeEditor = vscode.window.activeTextEditor;
+                if (activeEditor) {
+                    packageName = boilerplateGenerator.extractPackageName(activeEditor.document);
+                }
+            }
+
+            if (!packageName) {
+                packageName = await vscode.window.showInputBox({
+                    prompt: '輸入套件名稱',
+                    placeHolder: '例如: com.example.app'
+                }) || '';
+            }
+
+            const boilerplate = boilerplateGenerator.generateSubcomponent(interfaceName, packageName);
+            
+            let filePath: string;
+            if (uri) {
+                filePath = path.join(path.dirname(uri.fsPath), `${interfaceName}.java`);
+            } else {
+                const activeEditor = vscode.window.activeTextEditor;
+                if (activeEditor) {
+                    filePath = path.join(path.dirname(activeEditor.document.uri.fsPath), `${interfaceName}.java`);
+                } else {
+                    filePath = path.join(workspaceRoot, 'src', 'main', 'java', ...packageName.split('.'), `${interfaceName}.java`);
+                }
+            }
+
+            await boilerplateGenerator.createFileWithBoilerplate(filePath, boilerplate);
+        }
+    );
+
+    const createModuleCommand = vscode.commands.registerCommand(
+        'daggerStubGenerator.createModule',
+        async (uri?: vscode.Uri) => {
+            const className = await vscode.window.showInputBox({
+                prompt: '輸入 Module 類別名稱',
+                placeHolder: '例如: AppModule'
+            });
+
+            if (!className) {
+                return;
+            }
+
+            let packageName = '';
+            if (uri) {
+                const document = await vscode.workspace.openTextDocument(uri);
+                packageName = boilerplateGenerator.extractPackageName(document);
+            } else {
+                const activeEditor = vscode.window.activeTextEditor;
+                if (activeEditor) {
+                    packageName = boilerplateGenerator.extractPackageName(activeEditor.document);
+                }
+            }
+
+            if (!packageName) {
+                packageName = await vscode.window.showInputBox({
+                    prompt: '輸入套件名稱',
+                    placeHolder: '例如: com.example.app'
+                }) || '';
+            }
+
+            const boilerplate = boilerplateGenerator.generateModule(className, packageName);
+            
+            let filePath: string;
+            if (uri) {
+                filePath = path.join(path.dirname(uri.fsPath), `${className}.java`);
+            } else {
+                const activeEditor = vscode.window.activeTextEditor;
+                if (activeEditor) {
+                    filePath = path.join(path.dirname(activeEditor.document.uri.fsPath), `${className}.java`);
+                } else {
+                    filePath = path.join(workspaceRoot, 'src', 'main', 'java', ...packageName.split('.'), `${className}.java`);
+                }
+            }
+
+            await boilerplateGenerator.createFileWithBoilerplate(filePath, boilerplate);
+        }
+    );
+
+    const refreshTreeCommand = vscode.commands.registerCommand(
+        'daggerStubGenerator.refreshTree',
+        () => {
+            treeViewProvider.refresh();
+        }
+    );
+
     // 註冊語言功能提供者
     const completionDisposable = vscode.languages.registerCompletionItemProvider(
         { scheme: 'file', language: 'java' },
@@ -204,6 +370,23 @@ export function activate(context: vscode.ExtensionContext) {
         { scheme: 'file', language: 'java' },
         codeLensProvider
     );
+
+    // 註冊新的語言功能提供者
+    const hoverDisposable = vscode.languages.registerHoverProvider(
+        { scheme: 'file', language: 'java' },
+        hoverProvider
+    );
+
+    const injectDefinitionDisposable = vscode.languages.registerDefinitionProvider(
+        { scheme: 'file', language: 'java' },
+        injectDefinitionProvider
+    );
+
+    // 註冊 Tree View
+    const treeViewDisposable = vscode.window.createTreeView('daggerExplorer', {
+        treeDataProvider: treeViewProvider,
+        showCollapseAll: true
+    });
 
     // 監聽檔案變更時自動更新並刷新提供者
     watcher.onFileChanged(async (filePath) => {
@@ -267,10 +450,17 @@ export function activate(context: vscode.ExtensionContext) {
         generateCommand,
         reloadCommand,
         goToGeneratedCommand,
+        createComponentCommand,
+        createSubcomponentCommand,
+        createModuleCommand,
+        refreshTreeCommand,
         watcher,
         completionDisposable,
         definitionDisposable,
         codeLensDisposable,
+        hoverDisposable,
+        injectDefinitionDisposable,
+        treeViewDisposable,
         diagnosticsProvider.getDiagnosticCollection(),
         stubValidator.getDiagnosticCollection(),
         workspaceReloadDisposable,

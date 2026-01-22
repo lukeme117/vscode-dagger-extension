@@ -30,8 +30,67 @@
         "command": "daggerStubGenerator.reload",
         "title": "Dagger: Reload Project",
         "category": "Dagger"
+      },
+      {
+        "command": "daggerStubGenerator.createComponent",
+        "title": "Create Dagger Component",
+        "category": "Dagger",
+        "icon": "$(add)"
+      },
+      {
+        "command": "daggerStubGenerator.createSubcomponent",
+        "title": "Create Dagger Subcomponent",
+        "category": "Dagger",
+        "icon": "$(add)"
+      },
+      {
+        "command": "daggerStubGenerator.createModule",
+        "title": "Create Dagger Module",
+        "category": "Dagger",
+        "icon": "$(add)"
+      },
+      {
+        "command": "daggerStubGenerator.refreshTree",
+        "title": "Refresh Dagger Explorer",
+        "category": "Dagger",
+        "icon": "$(refresh)"
       }
     ],
+    "views": {
+      "explorer": [
+        {
+          "id": "daggerExplorer",
+          "name": "Dagger Explorer",
+          "when": "hasJavaFiles"
+        }
+      ]
+    },
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "daggerStubGenerator.createComponent",
+          "when": "resourceLangId == java",
+          "group": "dagger"
+        },
+        {
+          "command": "daggerStubGenerator.createSubcomponent",
+          "when": "resourceLangId == java",
+          "group": "dagger"
+        },
+        {
+          "command": "daggerStubGenerator.createModule",
+          "when": "resourceLangId == java",
+          "group": "dagger"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "daggerStubGenerator.refreshTree",
+          "when": "view == daggerExplorer",
+          "group": "navigation"
+        }
+      ]
+    },
     "configuration": {
       "title": "Dagger Stub Generator",
       "properties": {

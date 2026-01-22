@@ -204,6 +204,13 @@ ${allMethods}
      * 生成 Factory（如果 Component 有 @Component.Factory）
      */
     private generateFactory(component: ComponentInfo): string {
+        // 如果有 Factory 方法資訊，使用實際的參數
+        let createMethodSignature = `${component.name} create()`;
+        if (component.factoryMethod) {
+            const parameters = component.factoryMethod.parameters || '';
+            createMethodSignature = `${component.name} create(${parameters})`;
+        }
+
         return `    /**
      * Factory 介面（用於 @Component.Factory）
      * 實際的 Factory 介面定義在 ${component.name} 中
@@ -211,9 +218,9 @@ ${allMethods}
     public interface Factory {
         /**
          * 建立 Component 實例
-         * 參數由實際的 Factory 介面定義決定
+         * ${component.factoryMethod ? '參數由實際的 Factory 介面定義決定' : '如果實際 Factory 有參數，請手動更新此方法簽名'}
          */
-        ${component.name} create();
+        ${createMethodSignature};
     }
 
     /**
