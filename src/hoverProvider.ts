@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { BindingAnalyzer, BindingInfo, InjectFieldInfo } from './bindingAnalyzer';
 import { QualifierAnalyzer } from './qualifierAnalyzer';
+import { I18n } from './i18n';
 import * as fs from 'fs';
 
 /**
@@ -94,45 +95,61 @@ export class DaggerHoverProvider implements vscode.HoverProvider {
         parts.push('');
         
         // 提供方式
-        const providedByText = binding.providedBy === 'constructor' ? 'Constructor Injection' :
-                              binding.providedBy === 'provides' ? '@Provides' :
-                              binding.providedBy === 'binds' ? '@Binds' : 'Unknown';
-        parts.push(`提供方式: ${providedByText}`);
+        const providedByText = binding.providedBy === 'constructor' 
+            ? I18n.t('hover.constructorInjection')
+            : binding.providedBy === 'provides' 
+            ? I18n.t('hover.provides')
+            : binding.providedBy === 'binds' 
+            ? I18n.t('hover.binds') 
+            : 'Unknown';
+        parts.push(`${I18n.t('hover.bindingType')}: ${providedByText}`);
         
         // Scope
         if (binding.scope) {
-            parts.push(`Scope: \`@${binding.scope}\``);
+            parts.push(`${I18n.t('hover.scope')}: \`@${binding.scope}\``);
         } else {
-            parts.push(`Scope: \`無作用域\``);
+            const noScope = I18n.getLanguage() === 'zh-TW' ? '無作用域' : 'No Scope';
+            parts.push(`${I18n.t('hover.scope')}: \`${noScope}\``);
         }
         
         // Module
         if (binding.moduleName) {
-            parts.push(`來自 Module: \`${binding.moduleName}\``);
+            const moduleLabel = I18n.getLanguage() === 'zh-TW' 
+                ? `來自 ${I18n.t('hover.module')}` 
+                : `${I18n.t('hover.module')}:`;
+            parts.push(`${moduleLabel}: \`${binding.moduleName}\``);
         }
         
         // Qualifier
         if (binding.qualifier) {
-            parts.push(`Qualifier: \`@${binding.qualifier}\``);
+            parts.push(`${I18n.t('hover.qualifier')}: \`@${binding.qualifier}\``);
             // 嘗試找到 Qualifier 定義
             const qualifier = await this.qualifierAnalyzer.findQualifierByName(binding.qualifier);
             if (qualifier) {
-                parts.push(`Qualifier 定義: \`${qualifier.packageName}.${qualifier.name}\``);
+                const qualifierDef = I18n.getLanguage() === 'zh-TW' 
+                    ? `${I18n.t('hover.qualifier')} 定義` 
+                    : `${I18n.t('hover.qualifier')} Definition`;
+                parts.push(`${qualifierDef}: \`${qualifier.packageName}.${qualifier.name}\``);
                 if (qualifier.value) {
-                    parts.push(`Qualifier 值: \`${qualifier.value}\``);
+                    const qualifierValue = I18n.getLanguage() === 'zh-TW' 
+                        ? `${I18n.t('hover.qualifier')} 值` 
+                        : `${I18n.t('hover.qualifier')} Value`;
+                    parts.push(`${qualifierValue}: \`${qualifier.value}\``);
                 }
             }
         }
         
         // Multibinding
         if (binding.isMultibinding) {
-            parts.push(`Multibinding: \`是\``);
+            const isMultibinding = I18n.getLanguage() === 'zh-TW' ? '是' : 'Yes';
+            parts.push(`${I18n.t('hover.multibinding')}: \`${isMultibinding}\``);
         }
         
         // 位置
         if (binding.location) {
             const fileName = binding.location.split(/[/\\]/).pop() || binding.location;
-            parts.push(`位置: \`${fileName}:${binding.line + 1}\``);
+            const location = I18n.getLanguage() === 'zh-TW' ? '位置' : 'Location';
+            parts.push(`${location}: \`${fileName}:${binding.line + 1}\``);
         }
         
         const markdown = new vscode.MarkdownString(parts.join('\n'));

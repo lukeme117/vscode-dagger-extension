@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
+import { I18n } from './i18n';
 
 /**
  * Boilerplate 生成器
@@ -109,7 +110,7 @@ public class ${className} {
             
             return true;
         } catch (error) {
-            vscode.window.showErrorMessage(`創建檔案失敗: ${error}`);
+            vscode.window.showErrorMessage(I18n.t('extension.createFileFailed', { error: String(error) }));
             return false;
         }
     }

@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { DaggerComponentScanner, ComponentInfo } from './scanner';
 import { BindingAnalyzer, BindingInfo } from './bindingAnalyzer';
+import { I18n } from './i18n';
 import * as path from 'path';
 import * as fs from 'fs';
 
@@ -50,20 +51,93 @@ export class DaggerTreeViewProvider implements vscode.TreeDataProvider<DaggerTre
     readonly onDidChangeTreeData: vscode.Event<DaggerTreeNode | undefined | null | void> = this._onDidChangeTreeData.event;
 
     private components: ComponentInfo[] = [];
+    private componentsCache: Map<string, { components: ComponentInfo[]; timestamp: number }> = new Map();
     private scanner: DaggerComponentScanner;
     private bindingAnalyzer: BindingAnalyzer;
+    private cacheTimeout: number = 5 * 60 * 1000; // 5 分鐘快取
 
     constructor(scanner: DaggerComponentScanner, bindingAnalyzer: BindingAnalyzer) {
         this.scanner = scanner;
         this.bindingAnalyzer = bindingAnalyzer;
-        this.refresh();
+        // 延遲初始化，避免啟動時阻塞
+        // 使用 setTimeout 延遲執行，避免阻塞啟動
+        setTimeout(() => {
+            this.refresh().catch(err => {
+                console.error('初始化 TreeView 失敗:', err);
+            });
+        }, 1000);
     }
 
     /**
-     * 刷新樹狀圖
+     * 刷新樹狀圖（帶快取）
      */
-    async refresh() {
+    async refresh(forceRefresh: boolean = false) {
+        const cacheKey = 'all';
+        const cached = this.componentsCache.get(cacheKey);
+        const now = Date.now();
+
+        // 如果有快取且未過期，且不是強制刷新，則使用快取
+        if (!forceRefresh && cached && (now - cached.timestamp) < this.cacheTimeout) {
+            this.components = cached.components;
+            this._onDidChangeTreeData.fire();
+            return;
+        }
+
+        // 重新掃描
         this.components = await this.scanner.scan();
+        
+        // 更新快取
+        this.componentsCache.set(cacheKey, {
+            components: this.components,
+            timestamp: now
+        });
+
+        this._onDidChangeTreeData.fire();
+    }
+
+    /**
+     * 增量更新：只更新變更的檔案
+     */
+    async incrementalRefresh(changedFiles: string[]) {
+        const now = Date.now();
+        
+        // 清除相關快取
+        for (const filePath of changedFiles) {
+            // 移除包含此檔案的快取
+            for (const [key, value] of this.componentsCache.entries()) {
+                if (value.components.some(c => c.filePath === filePath)) {
+                    this.componentsCache.delete(key);
+                }
+            }
+        }
+
+        // 只重新掃描變更的檔案
+        const updatedComponents: ComponentInfo[] = [];
+        for (const filePath of changedFiles) {
+            try {
+                const fileComponents = await this.scanner.scanFile(filePath);
+                updatedComponents.push(...fileComponents);
+            } catch (error) {
+                console.error(`增量更新失敗: ${filePath}`, error);
+            }
+        }
+
+        // 更新 components 陣列
+        for (const updatedComponent of updatedComponents) {
+            const index = this.components.findIndex(c => c.filePath === updatedComponent.filePath);
+            if (index >= 0) {
+                this.components[index] = updatedComponent;
+            } else {
+                this.components.push(updatedComponent);
+            }
+        }
+
+        // 更新快取
+        this.componentsCache.set('all', {
+            components: this.components,
+            timestamp: now
+        });
+
         this._onDidChangeTreeData.fire();
     }
 
@@ -90,7 +164,7 @@ export class DaggerTreeViewProvider implements vscode.TreeDataProvider<DaggerTre
             // 顯示 Modules
             if (element.component.modules && element.component.modules.length > 0) {
                 const modulesNode = new DaggerTreeNode(
-                    `Modules (${element.component.modules.length})`,
+                    I18n.t('treeView.modules', { count: element.component.modules.length }),
                     vscode.TreeItemCollapsibleState.Collapsed
                 );
                 modulesNode.description = 'Modules';
@@ -100,7 +174,7 @@ export class DaggerTreeViewProvider implements vscode.TreeDataProvider<DaggerTre
             // 顯示 Dependencies
             if (element.component.dependencies && element.component.dependencies.length > 0) {
                 const depsNode = new DaggerTreeNode(
-                    `Dependencies (${element.component.dependencies.length})`,
+                    I18n.t('treeView.dependencies', { count: element.component.dependencies.length }),
                     vscode.TreeItemCollapsibleState.Collapsed
                 );
                 depsNode.description = 'Dependencies';
@@ -110,10 +184,10 @@ export class DaggerTreeViewProvider implements vscode.TreeDataProvider<DaggerTre
             // 顯示 Component 方法（提供的 bindings）
             if (element.component.methods && element.component.methods.length > 0) {
                 const methodsNode = new DaggerTreeNode(
-                    `Provided Types (${element.component.methods.length})`,
+                    I18n.t('treeView.providedTypes', { count: element.component.methods.length }),
                     vscode.TreeItemCollapsibleState.Collapsed
                 );
-                methodsNode.description = 'Component Methods';
+                methodsNode.description = I18n.t('treeView.componentMethods');
                 nodes.push(methodsNode);
             }
             
@@ -141,7 +215,8 @@ export class DaggerTreeViewProvider implements vscode.TreeDataProvider<DaggerTre
         }
 
         // Modules 節點
-        if (parent.label.startsWith('Modules')) {
+        const modulesLabel = I18n.t('treeView.modules', { count: 0 }).replace(/\s*\(\d+\)/, '');
+        if (parent.label.startsWith(modulesLabel)) {
             if (!component.modules || component.modules.length === 0) {
                 return [];
             }
@@ -154,7 +229,8 @@ export class DaggerTreeViewProvider implements vscode.TreeDataProvider<DaggerTre
         }
 
         // Dependencies 節點
-        if (parent.label.startsWith('Dependencies')) {
+        const depsLabel = I18n.t('treeView.dependencies', { count: 0 }).replace(/\s*\(\d+\)/, '');
+        if (parent.label.startsWith(depsLabel)) {
             if (!component.dependencies || component.dependencies.length === 0) {
                 return [];
             }
@@ -172,7 +248,8 @@ export class DaggerTreeViewProvider implements vscode.TreeDataProvider<DaggerTre
         }
 
         // Provided Types 節點
-        if (parent.label.startsWith('Provided Types')) {
+        const providedTypesLabel = I18n.t('treeView.providedTypes', { count: 0 }).replace(/\s*\(\d+\)/, '');
+        if (parent.label.startsWith(providedTypesLabel)) {
             return component.methods.map(method => {
                 // 嘗試找到提供此類型的 binding
                 const binding: BindingInfo = {
@@ -219,10 +296,17 @@ export class DaggerTreeViewProvider implements vscode.TreeDataProvider<DaggerTre
      * 尋找 Module 檔案
      */
     private async findModuleFile(moduleName: string, basePackage: string): Promise<string | null> {
+        // 獲取 workspaceRoot（透過 scanner 的私有屬性）
+        const workspaceRoot = (this.scanner as any).workspaceRoot;
+        if (!workspaceRoot) {
+            console.warn('無法獲取 workspaceRoot');
+            return null;
+        }
+        
         const searchPaths = [
-            path.join(this.scanner['workspaceRoot'], 'src', 'main', 'java'),
-            path.join(this.scanner['workspaceRoot'], 'src'),
-            this.scanner['workspaceRoot']
+            path.join(workspaceRoot, 'src', 'main', 'java'),
+            path.join(workspaceRoot, 'src'),
+            workspaceRoot
         ];
 
         for (const searchPath of searchPaths) {

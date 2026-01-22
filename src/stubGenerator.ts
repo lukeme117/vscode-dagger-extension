@@ -1,16 +1,24 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { ComponentInfo } from './scanner';
+import { HiltSupport, HiltInfo } from './hiltSupport';
 
 /**
  * Dagger 存根類別生成器
  * 為 Dagger Component 生成對應的存根類別
  */
 export class StubGenerator {
-    constructor(private stubDirectory: string) {
+    private hiltSupport: HiltSupport | null = null;
+
+    constructor(private stubDirectory: string, private workspaceRoot?: string) {
         // 確保目錄存在
         if (!fs.existsSync(stubDirectory)) {
             fs.mkdirSync(stubDirectory, { recursive: true });
+        }
+        
+        // 初始化 Hilt 支援（如果提供了 workspaceRoot）
+        if (workspaceRoot) {
+            this.hiltSupport = new HiltSupport(workspaceRoot);
         }
     }
 
@@ -33,6 +41,112 @@ export class StubGenerator {
         fs.writeFileSync(stubFilePath, stubContent, 'utf-8');
 
         return stubFilePath;
+    }
+
+    /**
+     * 為 Hilt 類別生成存根（僅在確認是 Hilt 專案時）
+     */
+    async generateHiltStub(filePath: string): Promise<string | null> {
+        if (!this.hiltSupport) {
+            return null;
+        }
+
+        // 檢查是否為 Hilt 檔案
+        if (!this.hiltSupport.isHiltFile(filePath)) {
+            return null;
+        }
+
+        // 分析 Hilt 資訊
+        const hiltInfo = this.hiltSupport.analyzeHiltInfo(filePath);
+        if (!hiltInfo) {
+            return null;
+        }
+
+        // 確認是 Hilt 專案（檢查是否有 Hilt 相關依賴或配置）
+        const isHiltProject = await this.isHiltProject();
+        if (!isHiltProject) {
+            console.log(`跳過 Hilt 存根生成：專案 ${filePath} 不是 Hilt 專案`);
+            return null;
+        }
+
+        // 提取套件名稱和類別名稱
+        const content = fs.readFileSync(filePath, 'utf-8');
+        const packageMatch = content.match(/^package\s+([\w.]+)\s*;/m);
+        const packageName = packageMatch ? packageMatch[1] : '';
+        
+        const className = hiltInfo.applicationClassName || hiltInfo.entryPointClassName;
+        if (!className) {
+            return null;
+        }
+
+        // 生成存根內容
+        const stubContent = this.hiltSupport.generateHiltStub(hiltInfo, packageName, className);
+        if (!stubContent) {
+            return null;
+        }
+
+        // 確保套件目錄存在
+        const packageDir = path.join(this.stubDirectory, ...packageName.split('.'));
+        if (!fs.existsSync(packageDir)) {
+            fs.mkdirSync(packageDir, { recursive: true });
+        }
+
+        const stubClassName = `DaggerHilt_${className}`;
+        const stubFilePath = path.join(packageDir, `${stubClassName}.java`);
+
+        // 寫入存根檔案
+        fs.writeFileSync(stubFilePath, stubContent, 'utf-8');
+
+        return stubFilePath;
+    }
+
+    /**
+     * 檢查專案是否為 Hilt 專案
+     */
+    private async isHiltProject(): Promise<boolean> {
+        if (!this.workspaceRoot) {
+            return false;
+        }
+
+        // 檢查 build.gradle 或 pom.xml 中是否有 Hilt 依賴
+        const gradleFiles = [
+            path.join(this.workspaceRoot, 'build.gradle'),
+            path.join(this.workspaceRoot, 'build.gradle.kts'),
+            path.join(this.workspaceRoot, 'app', 'build.gradle'),
+            path.join(this.workspaceRoot, 'app', 'build.gradle.kts')
+        ];
+
+        for (const gradleFile of gradleFiles) {
+            if (fs.existsSync(gradleFile)) {
+                const content = fs.readFileSync(gradleFile, 'utf-8');
+                // 檢查是否有 Hilt 相關依賴
+                if (content.includes('hilt-android') || 
+                    content.includes('hilt-android-gradle-plugin') ||
+                    content.includes('dagger.hilt') ||
+                    content.includes('com.google.dagger.hilt')) {
+                    return true;
+                }
+            }
+        }
+
+        // 檢查 pom.xml
+        const pomFile = path.join(this.workspaceRoot, 'pom.xml');
+        if (fs.existsSync(pomFile)) {
+            const content = fs.readFileSync(pomFile, 'utf-8');
+            if (content.includes('hilt') || content.includes('dagger.hilt')) {
+                return true;
+            }
+        }
+
+        // 如果找不到構建檔案，檢查是否有 Hilt 相關的 Java 檔案
+        if (this.hiltSupport) {
+            const hiltFiles = await this.hiltSupport.scanHiltFiles();
+            if (hiltFiles.length > 0) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

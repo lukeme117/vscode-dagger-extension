@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { JavaParserWrapper } from './javaParserWrapper';
 
 /**
  * Binding 資訊
@@ -93,6 +94,80 @@ export class BindingAnalyzer {
             return null;
         }
 
+        // 優先使用 Java Parser，如果失敗則回退到 Regex
+        try {
+            const cst = JavaParserWrapper.parseContent(content);
+            if (cst) {
+                return this.analyzeModuleWithAST(cst, modulePath, content);
+            }
+        } catch (error) {
+            console.log(`Java Parser 解析失敗，使用 Regex 回退: ${modulePath}`, error);
+        }
+
+        // 回退到原有的 Regex 解析
+        return this.analyzeModuleWithRegex(content, modulePath);
+    }
+
+    /**
+     * 使用 AST 分析 Module（Java Parser 方式）
+     */
+    private analyzeModuleWithAST(cst: any, modulePath: string, content: string): ModuleInfo | null {
+        const packageName = JavaParserWrapper.extractPackageName(cst);
+        const className = JavaParserWrapper.extractClassName(cst);
+        
+        if (!className) {
+            return null;
+        }
+
+        const bindings: BindingInfo[] = [];
+        const lines = content.split('\n');
+
+        // 提取類別中的方法
+        const methods = this.extractClassMethods(cst);
+        
+        for (const method of methods) {
+            // 檢查方法是否有 @Provides 或 @Binds 註解
+            const annotations = this.extractMethodAnnotations(cst, method.node);
+            
+            if (annotations.includes('Provides') || annotations.some(a => a.endsWith('.Provides'))) {
+                const binding = this.createBindingFromMethod(
+                    method.node,
+                    'provides',
+                    modulePath,
+                    className,
+                    annotations,
+                    lines
+                );
+                if (binding) {
+                    bindings.push(binding);
+                }
+            } else if (annotations.includes('Binds') || annotations.some(a => a.endsWith('.Binds'))) {
+                const binding = this.createBindingFromMethod(
+                    method.node,
+                    'binds',
+                    modulePath,
+                    className,
+                    annotations,
+                    lines
+                );
+                if (binding) {
+                    bindings.push(binding);
+                }
+            }
+        }
+
+        return {
+            name: className,
+            packageName,
+            filePath: modulePath,
+            bindings
+        };
+    }
+
+    /**
+     * 使用 Regex 分析 Module（回退方式）
+     */
+    private analyzeModuleWithRegex(content: string, modulePath: string): ModuleInfo | null {
         const packageMatch = content.match(/^package\s+([\w.]+)\s*;/m);
         const packageName = packageMatch ? packageMatch[1] : '';
 
@@ -103,13 +178,6 @@ export class BindingAnalyzer {
 
         const moduleName = classMatch[1];
         const bindings: BindingInfo[] = [];
-        
-        // 將 moduleName 添加到每個 binding 中
-        const addModuleNameToBinding = (binding: BindingInfo) => {
-            binding.moduleName = moduleName;
-            return binding;
-        };
-
         const lines = content.split('\n');
         
         // 分析 @Provides 方法
@@ -118,27 +186,23 @@ export class BindingAnalyzer {
             
             // 尋找 @Provides 註解
             if (line.includes('@Provides')) {
-                // 檢查是否為 Multibinding
                 const isMultibinding = line.includes('@IntoSet') || 
                                       line.includes('@IntoMap') ||
                                       line.includes('@ElementsIntoSet') ||
                                       line.includes('@Multibinds');
                 
-                // 提取 Scope
                 let scope: string | undefined;
                 const scopeMatch = line.match(/@(\w+Scope|Singleton)/);
                 if (scopeMatch) {
                     scope = scopeMatch[1];
                 }
                 
-                // 提取 Qualifier
                 let qualifier: string | undefined;
                 const qualifierMatch = line.match(/@(\w+)\s*\(/);
                 if (qualifierMatch && !qualifierMatch[1].includes('Provides')) {
                     qualifier = qualifierMatch[1];
                 }
                 
-                // 找到對應的方法定義（通常在下一行或幾行內）
                 for (let j = i; j < Math.min(i + 10, lines.length); j++) {
                     const methodMatch = lines[j].match(/(\w+(?:<[^>]+>)?(?:\s*\[\])?)\s+(\w+)\s*\([^)]*\)/);
                     if (methodMatch) {
@@ -209,6 +273,271 @@ export class BindingAnalyzer {
             packageName,
             filePath: modulePath,
             bindings
+        };
+    }
+
+    /**
+     * 從 CST 中提取類別方法
+     */
+    private extractClassMethods(cst: any): Array<{ name: string; returnType: string; node: any; line?: number }> {
+        const methods: Array<{ name: string; returnType: string; node: any; line?: number }> = [];
+        
+        if (!cst || !cst.children) {
+            return methods;
+        }
+
+        const typeDeclarations = cst.children.typeDeclaration;
+        if (!typeDeclarations || typeDeclarations.length === 0) {
+            return methods;
+        }
+
+        for (const typeDecl of typeDeclarations) {
+            if (!typeDecl || !typeDecl.children) {
+                continue;
+            }
+
+            const typeDeclTyped = typeDecl as any;
+            const classDecl = typeDeclTyped.children?.classDeclaration;
+            if (!classDecl || classDecl.length === 0) {
+                continue;
+            }
+
+            const classNode = classDecl[0];
+            if (!classNode || !classNode.children) {
+                continue;
+            }
+
+            const classNodeTyped = classNode as any;
+            const classBody = classNodeTyped.children?.classBody;
+            if (!classBody || classBody.length === 0) {
+                continue;
+            }
+
+            const classBodyNode = classBody[0];
+            if (!classBodyNode || !classBodyNode.children) {
+                continue;
+            }
+
+            const classBodyNodeTyped = classBodyNode as any;
+            const classBodyDeclarations = classBodyNodeTyped.children?.classBodyDeclaration;
+            if (!classBodyDeclarations) {
+                continue;
+            }
+
+            for (const bodyDecl of classBodyDeclarations) {
+                if (!bodyDecl || !bodyDecl.children) {
+                    continue;
+                }
+
+                const bodyDeclTyped = bodyDecl as any;
+                const memberDecl = bodyDeclTyped.children?.classMemberDeclaration;
+                if (!memberDecl || memberDecl.length === 0) {
+                    continue;
+                }
+
+                const memberDeclNode = memberDecl[0];
+                if (!memberDeclNode || !memberDeclNode.children) {
+                    continue;
+                }
+
+                const memberDeclNodeTyped = memberDeclNode as any;
+                const methodDecl = memberDeclNodeTyped.children?.methodDeclaration;
+                if (methodDecl && methodDecl.length > 0) {
+                    const methodNode = methodDecl[0];
+                    if (!methodNode || !methodNode.children) {
+                        continue;
+                    }
+
+                    const methodNodeTyped = methodNode as any;
+                    const methodHeader = methodNodeTyped.children?.methodHeader;
+                    if (!methodHeader || methodHeader.length === 0) {
+                        continue;
+                    }
+
+                    const methodHeaderNode = methodHeader[0];
+                    if (!methodHeaderNode || !methodHeaderNode.children) {
+                        continue;
+                    }
+
+                    const methodHeaderNodeTyped = methodHeaderNode as any;
+                    const methodDeclarator = methodHeaderNodeTyped.children?.methodDeclarator;
+                    const result = methodHeaderNodeTyped.children?.result;
+
+                    if (methodDeclarator && methodDeclarator.length > 0) {
+                        const methodDeclaratorNode = methodDeclarator[0];
+                        if (!methodDeclaratorNode || !methodDeclaratorNode.children) {
+                            continue;
+                        }
+
+                        const methodDeclaratorNodeTyped = methodDeclaratorNode as any;
+                        const identifier = methodDeclaratorNodeTyped.children?.Identifier;
+                        if (!identifier || identifier.length === 0) {
+                            continue;
+                        }
+
+                        const methodName = identifier[0].image;
+                        const returnType = result && result.length > 0
+                            ? JavaParserWrapper.typeToString(result[0])
+                            : 'void';
+
+                        methods.push({
+                            name: methodName,
+                            returnType,
+                            node: methodNode,
+                            line: methodNode.location?.startLine
+                        });
+                    }
+                }
+            }
+        }
+
+        return methods;
+    }
+
+    /**
+     * 提取方法的註解
+     */
+    private extractMethodAnnotations(cst: any, methodNode: any): string[] {
+        const annotations: string[] = [];
+
+        if (!methodNode || !methodNode.children) {
+            return annotations;
+        }
+
+        const methodTyped = methodNode as any;
+        const methodModifiers = methodTyped.children?.methodModifier;
+        if (!methodModifiers) {
+            return annotations;
+        }
+
+        for (const modifier of methodModifiers) {
+            if (!modifier || !modifier.children) {
+                continue;
+            }
+
+            const modifierTyped = modifier as any;
+            const annotation = modifierTyped.children?.annotation;
+            if (annotation && annotation.length > 0) {
+                const annotationNode = annotation[0];
+                if (annotationNode && annotationNode.children) {
+                    const annotationName = JavaParserWrapper.getAnnotationName(annotationNode);
+                    if (annotationName) {
+                        annotations.push(annotationName);
+                    }
+                }
+            }
+        }
+
+        return annotations;
+    }
+
+    /**
+     * 從方法資訊創建 Binding
+     */
+    private createBindingFromMethod(
+        methodNode: any,
+        providedBy: 'provides' | 'binds',
+        modulePath: string,
+        moduleName: string,
+        annotations: string[],
+        lines: string[]
+    ): BindingInfo | null {
+        if (!methodNode || !methodNode.children) {
+            return null;
+        }
+
+        const methodTyped = methodNode as any;
+        const methodHeader = methodTyped.children?.methodHeader;
+        if (!methodHeader || methodHeader.length === 0) {
+            return null;
+        }
+
+        const methodHeaderNode = methodHeader[0];
+        if (!methodHeaderNode || !methodHeaderNode.children) {
+            return null;
+        }
+
+        const methodHeaderNodeTyped = methodHeaderNode as any;
+        const methodDeclarator = methodHeaderNodeTyped.children?.methodDeclarator;
+        const result = methodHeaderNodeTyped.children?.result;
+
+        if (!methodDeclarator || methodDeclarator.length === 0) {
+            return null;
+        }
+
+        const methodDeclaratorNode = methodDeclarator[0];
+        if (!methodDeclaratorNode || !methodDeclaratorNode.children) {
+            return null;
+        }
+
+        const methodDeclaratorNodeTyped = methodDeclaratorNode as any;
+        const identifier = methodDeclaratorNodeTyped.children?.Identifier;
+        if (!identifier || identifier.length === 0) {
+            return null;
+        }
+
+        const methodName = identifier[0].image;
+        const returnType = result && result.length > 0
+            ? JavaParserWrapper.typeToString(result[0])
+            : 'void';
+
+        // 提取 Scope
+        let scope: string | undefined;
+        for (const annotation of annotations) {
+            if (annotation === 'Singleton' || annotation.endsWith('.Singleton')) {
+                scope = 'Singleton';
+                break;
+            }
+            if (annotation.includes('Scope') && !annotation.includes('Qualifier')) {
+                const parts = annotation.split('.');
+                scope = parts[parts.length - 1];
+                break;
+            }
+        }
+
+        // 提取 Qualifier
+        let qualifier: string | undefined;
+        for (const annotation of annotations) {
+            if (annotation !== 'Provides' && 
+                annotation !== 'Binds' && 
+                !annotation.endsWith('.Provides') && 
+                !annotation.endsWith('.Binds') &&
+                annotation !== 'Singleton' &&
+                !annotation.endsWith('.Singleton') &&
+                !annotation.includes('Scope') &&
+                !annotation.includes('IntoSet') &&
+                !annotation.includes('IntoMap') &&
+                !annotation.includes('ElementsIntoSet') &&
+                !annotation.includes('Multibinds')) {
+                const parts = annotation.split('.');
+                qualifier = parts[parts.length - 1];
+                break;
+            }
+        }
+
+        // 檢查是否為 Multibinding
+        const isMultibinding = annotations.some(a => 
+            a.includes('IntoSet') || 
+            a.includes('IntoMap') || 
+            a.includes('ElementsIntoSet') ||
+            a.includes('Multibinds')
+        );
+
+        // 獲取行號（CST 行號從 1 開始，轉換為 0-based）
+        const line = methodNode.location?.startLine 
+            ? methodNode.location.startLine - 1 
+            : 0;
+
+        return {
+            type: returnType,
+            providedBy,
+            location: modulePath,
+            line,
+            scope,
+            moduleName,
+            qualifier,
+            isMultibinding,
+            methodName
         };
     }
 

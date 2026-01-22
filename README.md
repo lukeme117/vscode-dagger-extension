@@ -1,90 +1,90 @@
-# Google Dagger Stub Generator - VSCode 擴充功能
+# Google Dagger Stub Generator - VS Code Extension
 
-## 📋 簡介
+## 📋 Introduction
 
-這個 VSCode 擴充功能解決了 Google Dagger 依賴注入框架的一個常見問題：**IDE 無法識別自動生成的 `DaggerXXX` 類別**。
+This VS Code extension solves a common problem with the Google Dagger dependency injection framework: **IDEs cannot recognize auto-generated `DaggerXXX` classes**.
 
-當你使用 `DaggerConfigComponent.create()` 時，IDE 會顯示錯誤，因為這個類別在編譯前不存在。這個擴充功能會自動為所有 `@Component` 介面生成存根類別，讓 IDE 能夠正確識別和提供自動完成功能。
+When you use `DaggerConfigComponent.create()`, the IDE shows an error because this class doesn't exist before compilation. This extension automatically generates stub classes for all `@Component` interfaces, allowing the IDE to correctly recognize and provide autocomplete functionality.
 
-## ✨ 功能特色
+## ✨ Features
 
-- 🔍 **自動掃描**：自動掃描專案中所有標註 `@Component` 的介面
-- 🎯 **自動生成**：自動生成對應的 `DaggerXXX` 存根類別
-- 🔄 **即時更新**：監聽檔案變更，自動更新存根類別
-- 📝 **完整支援**：支援 Builder 模式、Module 注入等 Google Dagger 特性
-- 🛠️ **易於配置**：提供豐富的設定選項
+- 🔍 **Auto-scanning**: Automatically scans all interfaces annotated with `@Component` in your project
+- 🎯 **Auto-generation**: Automatically generates corresponding `DaggerXXX` stub classes
+- 🔄 **Real-time updates**: Monitors file changes and automatically updates stub classes
+- 📝 **Full support**: Supports Builder pattern, Module injection, and other Google Dagger features
+- 🛠️ **Easy configuration**: Provides rich configuration options
 
-## 🚀 安裝方式
+## 🚀 Installation
 
-### 方法一：從原始碼安裝（開發模式）
+### Method 1: Install from Source (Development Mode)
 
-1. 開啟終端機，進入擴充功能目錄：
+1. Open a terminal and navigate to the extension directory:
 ```bash
-cd .vscode-dagger-extension
+cd vscode-dagger-extension
 ```
 
-2. 安裝依賴：
+2. Install dependencies:
 ```bash
 npm install
 ```
 
-3. 編譯擴充功能：
+3. Compile the extension:
 ```bash
 npm run compile
 ```
 
-4. 在 VSCode 中按 `F5` 啟動擴充功能開發主機，或使用命令面板執行「擴充功能：在開發主機中安裝擴充功能」
+4. In VS Code, press `F5` to launch the extension development host, or use the command palette to run "Extensions: Install Extension in Development Host"
 
-### 方法二：打包安裝
+### Method 2: Package Installation
 
-1. 安裝 `vsce`（VSCode 擴充功能打包工具）：
+1. Install `vsce` (VS Code Extension Manager):
 ```bash
 npm install -g @vscode/vsce
 ```
 
-2. 打包擴充功能：
+2. Package the extension:
 ```bash
-cd .vscode-dagger-extension
+cd vscode-dagger-extension
 vsce package
 ```
 
-3. 在 VSCode 中安裝打包好的 `.vsix` 檔案：
-   - 開啟命令面板（`Ctrl+Shift+P`）
-   - 執行「擴充功能：從 VSIX 安裝...」
-   - 選擇生成的 `.vsix` 檔案
+3. Install the packaged `.vsix` file in VS Code:
+   - Open the command palette (`Ctrl+Shift+P` or `Cmd+Shift+P` on Mac)
+   - Run "Extensions: Install from VSIX..."
+   - Select the generated `.vsix` file
 
-## ⚙️ 設定選項
+## ⚙️ Configuration Options
 
-在 VSCode 設定中（`settings.json`）可以配置以下選項：
+You can configure the following options in VS Code settings (`settings.json`):
 
 ```json
 {
-  "daggerStubGenerator.enabled": true,              // 啟用/停用擴充功能
-  "daggerStubGenerator.stubDirectory": ".dagger-stubs",  // 存根類別存放目錄
-  "daggerStubGenerator.autoGenerate": true,        // 自動生成存根
-  "daggerStubGenerator.watchPattern": "**/*Component.java"  // 監聽的檔案模式
+  "daggerStubGenerator.enabled": true,              // Enable/disable extension
+  "daggerStubGenerator.stubDirectory": ".dagger-stubs",  // Stub class directory
+  "daggerStubGenerator.autoGenerate": true,        // Auto-generate stubs
+  "daggerStubGenerator.watchPattern": "**/*Component.java"  // File pattern to watch
 }
 ```
 
-## 📖 使用方式
+## 📖 Usage
 
-### 自動模式（推薦）
+### Automatic Mode (Recommended)
 
-擴充功能啟動後會自動：
-1. 掃描專案中所有 `@Component` 介面
-2. 生成對應的存根類別
-3. 監聽檔案變更並自動更新
+After the extension starts, it will automatically:
+1. Scan all `@Component` interfaces in the project
+2. Generate corresponding stub classes
+3. Monitor file changes and automatically update
 
-### 手動觸發
+### Manual Trigger
 
-如果需要手動觸發生成，可以使用命令面板：
-1. 按 `Ctrl+Shift+P`（或 `Cmd+Shift+P` on Mac）
-2. 輸入「Dagger: Generate Stubs」
-3. 執行命令
+To manually trigger generation, use the command palette:
+1. Press `Ctrl+Shift+P` (or `Cmd+Shift+P` on Mac)
+2. Type "Dagger: Generate Stubs"
+3. Execute the command
 
-## 📁 生成的檔案結構
+## 📁 Generated File Structure
 
-假設你有以下 Component：
+Assuming you have the following Component:
 
 ```java
 package arc.ignis.lin;
@@ -95,7 +95,7 @@ public interface ConfigComponent {
 }
 ```
 
-擴充功能會在 `.dagger-stubs/arc/ignis/lin/` 目錄下生成：
+The extension will generate in `.dagger-stubs/arc/ignis/lin/` directory:
 
 ```
 .dagger-stubs/
@@ -105,69 +105,69 @@ public interface ConfigComponent {
             └── DaggerConfigComponent.java
 ```
 
-生成的存根類別包含：
-- `create()` 靜態方法
-- `builder()` 靜態方法
-- `Builder` 內部類別
+The generated stub class includes:
+- `create()` static method
+- `builder()` static method
+- `Builder` inner class
 
-## 🔧 工作原理
+## 🔧 How It Works
 
-1. **掃描階段**：解析 Java 檔案，找出所有標註 `@Component` 的介面
-2. **安全檢查**：透過檢查 `import` 語句確認使用的是 Google Dagger 的 `dagger.Component`，避免與其他框架（如 Spring Boot）的 `@Component` 衝突
-3. **分析階段**：提取 Component 的套件名稱、方法、Module 等資訊
-4. **生成階段**：根據分析結果生成對應的存根類別
-5. **監聽階段**：監聽檔案變更，自動更新存根
+1. **Scanning phase**: Parses Java files to find all interfaces annotated with `@Component`
+2. **Security check**: Verifies the use of Google Dagger's `dagger.Component` by checking import statements, avoiding conflicts with other frameworks (such as Spring Boot) `@Component`
+3. **Analysis phase**: Extracts Component package name, methods, Modules, and other information
+4. **Generation phase**: Generates corresponding stub classes based on analysis results
+5. **Monitoring phase**: Monitors file changes and automatically updates stubs
 
-### 🔒 安全機制
+### 🔒 Security Mechanism
 
-掃描器會檢查以下內容來確認是否為 Google Dagger Component：
+The scanner checks the following to confirm if it's a Google Dagger Component:
 
-- ✅ 檢查 `import dagger.Component;` 語句
-- ✅ 檢查 `import dagger.*;` 萬用字元 import
-- ✅ 檢查完全限定名稱 `@dagger.Component`
-- ❌ 排除 `org.springframework.stereotype.Component`（Spring Boot）
-- ❌ 排除其他非 Google Dagger 的 `@Component` 註解
+- ✅ Checks for `import dagger.Component;` statement
+- ✅ Checks for `import dagger.*;` wildcard import
+- ✅ Checks for fully qualified name `@dagger.Component`
+- ❌ Excludes `org.springframework.stereotype.Component` (Spring Boot)
+- ❌ Excludes other non-Google Dagger `@Component` annotations
 
-這確保了即使專案中同時使用 Google Dagger 和 Spring Boot，也能正確識別 Google Dagger Component。
+This ensures that even if the project uses both Google Dagger and Spring Boot, it can correctly identify Google Dagger Components.
 
-## ⚠️ 注意事項
+## ⚠️ Notes
 
-- 生成的存根類別僅供 IDE 識別使用，實際執行時仍需要 Google Dagger 編譯器生成的實作類別
-- 存根類別中的方法會拋出 `UnsupportedOperationException`，這是正常的
-- 建議將 `.dagger-stubs` 目錄加入 `.gitignore`，不要提交到版本控制系統
+- Generated stub classes are only for IDE recognition; actual execution still requires the implementation classes generated by the Google Dagger compiler
+- Methods in stub classes will throw `UnsupportedOperationException`, which is normal
+- It is recommended to add the `.dagger-stubs` directory to `.gitignore` and not commit it to version control
 
-## 🐛 疑難排解
+## 🐛 Troubleshooting
 
-### 問題：存根類別沒有自動生成
+### Issue: Stub classes are not automatically generated
 
-**解決方案**：
-1. 檢查設定中的 `daggerStubGenerator.enabled` 是否為 `true`
-2. 檢查 `daggerStubGenerator.autoGenerate` 是否為 `true`
-3. 手動執行「Dagger: Generate Stubs」命令
+**Solution**:
+1. Check if `daggerStubGenerator.enabled` is `true` in settings
+2. Check if `daggerStubGenerator.autoGenerate` is `true`
+3. Manually execute the "Dagger: Generate Stubs" command
 
-### 問題：IDE 仍然顯示錯誤
+### Issue: IDE still shows errors
 
-**解決方案**：
-1. 確認存根類別已正確生成在 `.dagger-stubs` 目錄
-2. 將 `.dagger-stubs` 目錄加入 Java 專案的源碼路徑
-3. 重新載入 VSCode 視窗（`Ctrl+Shift+P` → 「開發人員：重新載入視窗」）
+**Solution**:
+1. Confirm stub classes are correctly generated in the `.dagger-stubs` directory
+2. Add the `.dagger-stubs` directory to the Java project's source path
+3. Reload the VS Code window (`Ctrl+Shift+P` → "Developer: Reload Window")
 
-## 📝 範例
+## 📝 Example
 
-使用此擴充功能後，你可以直接使用：
+After using this extension, you can directly use:
 
 ```java
-// IDE 現在可以識別 DaggerConfigComponent 了！
+// IDE can now recognize DaggerConfigComponent!
 ConfigComponent component = DaggerConfigComponent.create();
 ConfigService service = component.configService();
 ```
 
-不再需要等待編譯完成才能使用自動完成功能！
+No more waiting for compilation to complete before using autocomplete!
 
-## 🤝 貢獻
+## 🤝 Contributing
 
-歡迎提交 Issue 和 Pull Request！
+Issues and Pull Requests are welcome!
 
-## 📄 授權
+## 📄 License
 
 MIT License

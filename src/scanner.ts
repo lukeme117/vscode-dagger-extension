@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { JavaParserWrapper } from './javaParserWrapper';
 
 /**
  * Dagger Component 資訊
@@ -54,6 +55,18 @@ export class DaggerComponentScanner {
      */
     async scanFile(filePath: string): Promise<ComponentInfo[]> {
         const content = fs.readFileSync(filePath, 'utf-8');
+        
+        // 優先使用 Java Parser，如果失敗則回退到 Regex
+        try {
+            const ast = JavaParserWrapper.parseContent(content);
+            if (ast) {
+                return this.parseComponentWithAST(ast, filePath, content);
+            }
+        } catch (error) {
+            console.log(`Java Parser 解析失敗，使用 Regex 回退: ${filePath}`, error);
+        }
+        
+        // 回退到原有的 Regex 解析
         return this.parseComponent(content, filePath);
     }
 
@@ -358,6 +371,72 @@ export class DaggerComponentScanner {
 
         // 檢查方法是否在任何 Factory 介面範圍內
         return factoryRanges.some(range => methodIndex >= range.start && methodIndex < range.end);
+    }
+
+    /**
+     * 使用 AST 解析 Component（Java Parser 方式）
+     */
+    private parseComponentWithAST(ast: any, filePath: string, content: string): ComponentInfo[] {
+        const components: ComponentInfo[] = [];
+
+        // 檢查是否有 Dagger 的 import
+        const hasDaggerImport = JavaParserWrapper.hasImport(ast, 'dagger.Component') ||
+                               JavaParserWrapper.hasImport(ast, 'dagger.Subcomponent') ||
+                               JavaParserWrapper.hasImport(ast, 'dagger');
+        
+        if (!hasDaggerImport) {
+            return components;
+        }
+
+        // 提取套件名稱
+        const packageName = JavaParserWrapper.extractPackageName(ast);
+
+        // 檢查是否有 Component 或 Subcomponent 註解
+        const hasComponent = JavaParserWrapper.hasAnnotation(ast, 'Component');
+        const hasSubcomponent = JavaParserWrapper.hasAnnotation(ast, 'Subcomponent');
+
+        if (!hasComponent && !hasSubcomponent) {
+            return components;
+        }
+
+        // 提取介面名稱
+        const interfaceName = JavaParserWrapper.extractClassName(ast);
+        if (!interfaceName) {
+            return components;
+        }
+
+        // 提取 modules 和 dependencies
+        const modules = JavaParserWrapper.extractComponentModules(ast);
+        const dependencies = hasComponent ? JavaParserWrapper.extractComponentDependencies(ast) : [];
+
+        // 提取方法
+        const methods = JavaParserWrapper.extractInterfaceMethods(ast);
+
+        // 檢查是否有 Factory
+        const factoryMethod = this.extractFactoryMethodFromAST(ast);
+
+        components.push({
+            name: interfaceName,
+            packageName,
+            filePath,
+            methods,
+            modules,
+            dependencies,
+            hasFactory: !!factoryMethod,
+            factoryMethod,
+            isSubcomponent: hasSubcomponent
+        });
+
+        return components;
+    }
+
+    /**
+     * 從 CST 中提取 Factory 方法
+     */
+    private extractFactoryMethodFromAST(cst: any): MethodInfo | undefined {
+        // 暫時回退到 Regex 方式，因為 CST 結構較複雜
+        // 未來可以完善此方法
+        return undefined;
     }
 
     /**
