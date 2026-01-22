@@ -17,10 +17,11 @@ async function optimizeIcon() {
         console.log(`原始尺寸: ${metadata.width}x${metadata.height} 像素`);
 
         // 優化圖片：調整為 256x256（VS Code 推薦尺寸），並壓縮
+        // 將透明部分替換為 #1E1E1E（深灰色）
         await sharp(iconPath)
             .resize(256, 256, {
                 fit: 'contain',
-                background: { r: 0, g: 0, b: 0, alpha: 0 } // 透明背景
+                background: { r: 0x1E, g: 0x1E, b: 0x1E, alpha: 1 } // #1E1E1E 背景
             })
             .png({
                 quality: 90,
