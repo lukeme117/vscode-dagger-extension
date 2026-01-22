@@ -18,11 +18,13 @@ async function optimizeIcon() {
 
         // 優化圖片：調整為 256x256（VS Code 推薦尺寸），並壓縮
         // 將透明部分替換為 #1E1E1E（深灰色）
+        // 使用 flatten 選項來移除透明度並填充背景色
         await sharp(iconPath)
             .resize(256, 256, {
                 fit: 'contain',
                 background: { r: 0x1E, g: 0x1E, b: 0x1E, alpha: 1 } // #1E1E1E 背景
             })
+            .flatten({ background: { r: 0x1E, g: 0x1E, b: 0x1E } }) // 移除透明度，填充 #1E1E1E
             .png({
                 quality: 90,
                 compressionLevel: 9,
