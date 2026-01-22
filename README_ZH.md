@@ -62,8 +62,12 @@ vsce package
   "daggerStubGenerator.enabled": true,              // 啟用/停用擴充功能
   "daggerStubGenerator.stubDirectory": ".dagger-stubs",  // 存根類別存放目錄
   "daggerStubGenerator.autoGenerate": true,        // 自動生成存根
-  "daggerStubGenerator.watchPattern": "**/*Component.java"  // 監聽的檔案模式
+  "daggerStubGenerator.watchPattern": "**/*Component.java",  // 監聽的檔案模式
+  "daggerStubGenerator.language": "auto"           // 擴展語言："auto"（使用 VS Code 語言）、"en" 或 "zh-TW"
 }
+```
+
+**注意**：`language` 設定支援即時更新。當您變更語言設定時，擴展會自動更新，無需重新載入視窗。
 ```
 
 ## 📖 使用方式

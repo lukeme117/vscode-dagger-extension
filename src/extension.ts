@@ -26,6 +26,9 @@ import { I18n } from './i18n';
 export function activate(context: vscode.ExtensionContext) {
     console.log('[Dagger Extension] 開始激活擴展...');
     
+    // 初始化國際化系統（必須在最開始，並傳入 context 以監聽配置變更）
+    I18n.initialize(context);
+    
     // 先註冊所有命令，確保即使後續出錯，命令也能被找到
     let treeViewProvider: DaggerTreeViewProvider | null = null;
     let scanner: DaggerComponentScanner | null = null;
@@ -57,8 +60,6 @@ export function activate(context: vscode.ExtensionContext) {
     console.log('[Dagger Extension] refreshTree 命令已註冊');
 
     try {
-        // 初始化國際化系統
-        I18n.initialize();
         
         console.log('[Dagger Extension]', I18n.t('extension.activated'));
 

@@ -62,9 +62,12 @@ You can configure the following options in VS Code settings (`settings.json`):
   "daggerStubGenerator.enabled": true,              // Enable/disable extension
   "daggerStubGenerator.stubDirectory": ".dagger-stubs",  // Stub class directory
   "daggerStubGenerator.autoGenerate": true,        // Auto-generate stubs
-  "daggerStubGenerator.watchPattern": "**/*Component.java"  // File pattern to watch
+  "daggerStubGenerator.watchPattern": "**/*Component.java",  // File pattern to watch
+  "daggerStubGenerator.language": "auto"           // Extension language: "auto" (use VS Code language), "en", or "zh-TW"
 }
 ```
+
+**Note**: The `language` setting supports real-time updates. When you change the language setting, the extension will automatically update without requiring a window reload.
 
 ## 📖 Usage
 

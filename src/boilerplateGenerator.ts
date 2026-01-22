@@ -24,7 +24,7 @@ import dagger.Component;
 
 @Component(${modulesStr})
 public interface ${interfaceName} {
-    // TODO: 添加提供的方法
+    // TODO: ${I18n.t('boilerplate.todoAddMethods')}
     
 }
 `;
@@ -44,7 +44,7 @@ import dagger.Subcomponent;
 
 @Subcomponent(${modulesStr})
 public interface ${interfaceName} {
-    // TODO: 添加提供的方法
+    // TODO: ${I18n.t('boilerplate.todoAddMethods')}
     
     @Subcomponent.Builder
     interface Builder {
@@ -67,7 +67,7 @@ import dagger.Provides;
 public class ${className} {
     
     @Provides
-    // TODO: 添加 @Provides 方法
+    // TODO: ${I18n.t('boilerplate.todoAddProvides')}
     
 }
 `;

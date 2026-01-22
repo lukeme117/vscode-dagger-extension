@@ -94,6 +94,11 @@ const enResources: LanguageResources = {
     validation: {
         stubOutdated: 'Stub class is outdated: {path}',
         stubMissing: 'Stub class is missing: {path}'
+    },
+    // Boilerplate
+    boilerplate: {
+        todoAddMethods: 'Add provided methods',
+        todoAddProvides: 'Add @Provides methods'
     }
 };
 
@@ -179,6 +184,11 @@ const zhTWResources: LanguageResources = {
     validation: {
         stubOutdated: '存根類別已過時: {path}',
         stubMissing: '存根類別遺失: {path}'
+    },
+    // Boilerplate
+    boilerplate: {
+        todoAddMethods: '添加提供的方法',
+        todoAddProvides: '添加 @Provides 方法'
     }
 };
 
@@ -188,24 +198,52 @@ const zhTWResources: LanguageResources = {
 export class I18n {
     private static currentLanguage: SupportedLanguage = 'en';
     private static resources: LanguageResources = enResources;
+    private static configChangeDisposable: vscode.Disposable | null = null;
 
     /**
      * 初始化國際化系統
      */
-    static initialize() {
-        // 獲取 VS Code 的語言設定
-        const vscodeLanguage = vscode.env.language;
+    static initialize(context?: vscode.ExtensionContext) {
+        // 載入語言設定
+        this.loadLanguage();
         
-        // 判斷語言
-        if (vscodeLanguage.startsWith('zh')) {
-            // 如果是中文（包括 zh-CN, zh-TW 等），使用繁體中文
-            this.currentLanguage = 'zh-TW';
-            this.resources = zhTWResources;
-        } else {
-            // 預設使用英文
-            this.currentLanguage = 'en';
-            this.resources = enResources;
+        // 監聽配置變更，即時更新語言
+        if (context) {
+            this.configChangeDisposable = vscode.workspace.onDidChangeConfiguration((event) => {
+                if (event.affectsConfiguration('daggerStubGenerator.language')) {
+                    this.loadLanguage();
+                    console.log(`[I18n] Language changed to: ${this.currentLanguage}`);
+                }
+            });
+            context.subscriptions.push(this.configChangeDisposable);
         }
+    }
+
+    /**
+     * 載入語言設定
+     */
+    private static loadLanguage() {
+        const config = vscode.workspace.getConfiguration('daggerStubGenerator');
+        const configLanguage = config.get<string>('language', 'auto');
+        
+        let targetLanguage: SupportedLanguage;
+        
+        if (configLanguage === 'auto') {
+            // 自動偵測 VS Code 的語言設定
+            const vscodeLanguage = vscode.env.language;
+            if (vscodeLanguage.startsWith('zh')) {
+                targetLanguage = 'zh-TW';
+            } else {
+                targetLanguage = 'en';
+            }
+        } else if (configLanguage === 'zh-TW' || configLanguage === 'zh-CN') {
+            targetLanguage = 'zh-TW';
+        } else {
+            targetLanguage = 'en';
+        }
+        
+        this.currentLanguage = targetLanguage;
+        this.resources = targetLanguage === 'zh-TW' ? zhTWResources : enResources;
     }
 
     /**
@@ -266,5 +304,5 @@ export class I18n {
     }
 }
 
-// 自動初始化
-I18n.initialize();
+// 注意：initialize() 應該在 extension.ts 的 activate 函數中調用，並傳入 context
+// 這樣才能正確監聽配置變更

@@ -114,6 +114,12 @@
           "type": "string",
           "default": "**/*Component.java",
           "description": "File pattern to watch / 監聽的檔案模式"
+        },
+        "daggerStubGenerator.language": {
+          "type": "string",
+          "enum": ["auto", "en", "zh-TW"],
+          "default": "auto",
+          "description": "Extension language (auto = use VS Code language) / 擴展語言（auto = 使用 VS Code 語言）"
         }
       }
     }
