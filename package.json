@@ -1,0 +1,61 @@
+{
+  "name": "dagger-stub-generator",
+  "displayName": "Dagger Stub Generator",
+  "description": "自動為 Dagger Component 生成存根類別，讓 IDE 能夠識別自動生成的 Dagger 類別",
+  "version": "1.0.0",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters"
+  ],
+  "activationEvents": [
+    "onLanguage:java"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "daggerStubGenerator.generate",
+        "title": "Dagger: Generate Stubs",
+        "category": "Dagger"
+      }
+    ],
+    "configuration": {
+      "title": "Dagger Stub Generator",
+      "properties": {
+        "daggerStubGenerator.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "啟用 Dagger 存根生成器"
+        },
+        "daggerStubGenerator.stubDirectory": {
+          "type": "string",
+          "default": ".dagger-stubs",
+          "description": "存根類別存放目錄（相對於工作區根目錄）"
+        },
+        "daggerStubGenerator.autoGenerate": {
+          "type": "boolean",
+          "default": true,
+          "description": "自動掃描並生成存根類別"
+        },
+        "daggerStubGenerator.watchPattern": {
+          "type": "string",
+          "default": "**/*Component.java",
+          "description": "監聽的檔案模式"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.80.0",
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0"
+  }
+}
