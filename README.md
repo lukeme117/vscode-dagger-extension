@@ -1,8 +1,8 @@
-# Dagger Stub Generator - VSCode 擴充功能
+# Google Dagger Stub Generator - VSCode 擴充功能
 
 ## 📋 簡介
 
-這個 VSCode 擴充功能解決了 Dagger 依賴注入框架的一個常見問題：**IDE 無法識別自動生成的 `DaggerXXX` 類別**。
+這個 VSCode 擴充功能解決了 Google Dagger 依賴注入框架的一個常見問題：**IDE 無法識別自動生成的 `DaggerXXX` 類別**。
 
 當你使用 `DaggerConfigComponent.create()` 時，IDE 會顯示錯誤，因為這個類別在編譯前不存在。這個擴充功能會自動為所有 `@Component` 介面生成存根類別，讓 IDE 能夠正確識別和提供自動完成功能。
 
@@ -11,7 +11,7 @@
 - 🔍 **自動掃描**：自動掃描專案中所有標註 `@Component` 的介面
 - 🎯 **自動生成**：自動生成對應的 `DaggerXXX` 存根類別
 - 🔄 **即時更新**：監聽檔案變更，自動更新存根類別
-- 📝 **完整支援**：支援 Builder 模式、Module 注入等 Dagger 特性
+- 📝 **完整支援**：支援 Builder 模式、Module 注入等 Google Dagger 特性
 - 🛠️ **易於配置**：提供豐富的設定選項
 
 ## 🚀 安裝方式
@@ -113,26 +113,26 @@ public interface ConfigComponent {
 ## 🔧 工作原理
 
 1. **掃描階段**：解析 Java 檔案，找出所有標註 `@Component` 的介面
-2. **安全檢查**：透過檢查 `import` 語句確認使用的是 `dagger.Component`，避免與其他框架（如 Spring Boot）的 `@Component` 衝突
+2. **安全檢查**：透過檢查 `import` 語句確認使用的是 Google Dagger 的 `dagger.Component`，避免與其他框架（如 Spring Boot）的 `@Component` 衝突
 3. **分析階段**：提取 Component 的套件名稱、方法、Module 等資訊
 4. **生成階段**：根據分析結果生成對應的存根類別
 5. **監聽階段**：監聽檔案變更，自動更新存根
 
 ### 🔒 安全機制
 
-掃描器會檢查以下內容來確認是否為 Dagger Component：
+掃描器會檢查以下內容來確認是否為 Google Dagger Component：
 
 - ✅ 檢查 `import dagger.Component;` 語句
 - ✅ 檢查 `import dagger.*;` 萬用字元 import
 - ✅ 檢查完全限定名稱 `@dagger.Component`
 - ❌ 排除 `org.springframework.stereotype.Component`（Spring Boot）
-- ❌ 排除其他非 Dagger 的 `@Component` 註解
+- ❌ 排除其他非 Google Dagger 的 `@Component` 註解
 
-這確保了即使專案中同時使用 Dagger 和 Spring Boot，也能正確識別 Dagger Component。
+這確保了即使專案中同時使用 Google Dagger 和 Spring Boot，也能正確識別 Google Dagger Component。
 
 ## ⚠️ 注意事項
 
-- 生成的存根類別僅供 IDE 識別使用，實際執行時仍需要 Dagger 編譯器生成的實作類別
+- 生成的存根類別僅供 IDE 識別使用，實際執行時仍需要 Google Dagger 編譯器生成的實作類別
 - 存根類別中的方法會拋出 `UnsupportedOperationException`，這是正常的
 - 建議將 `.dagger-stubs` 目錄加入 `.gitignore`，不要提交到版本控制系統
 
