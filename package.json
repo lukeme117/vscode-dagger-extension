@@ -4,6 +4,14 @@
   "description": "自動為 Google Dagger Component 生成存根類別，讓 IDE 能夠識別自動生成的 Dagger 類別",
   "version": "2.3.0",
   "icon": "icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lukeme117/vscode-dagger-extension.git"
+  },
+  "bugs": {
+    "url": "https://github.com/lukeme117/vscode-dagger-extension/issues"
+  },
+  "homepage": "https://github.com/lukeme117/vscode-dagger-extension#readme",
   "engines": {
     "vscode": "^1.80.0"
   },
