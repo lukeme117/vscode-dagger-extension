@@ -8,3 +8,4 @@ tsconfig.json
 # 排除 node_modules，但保留 java-parser（在 dependencies 中的模組會被自動包含）
 node_modules/**
 !node_modules/java-parser/**
+icon-original.png
