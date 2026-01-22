@@ -9,6 +9,8 @@ import { DaggerDefinitionProvider } from './definitionProvider';
 import { DaggerCodeLensProvider } from './codeLensProvider';
 import { DaggerDiagnosticsProvider } from './diagnosticsProvider';
 import { BindingAnalyzer } from './bindingAnalyzer';
+import { ComponentRegistry } from './componentRegistry';
+import { StubValidator } from './stubValidator';
 
 /**
  * VSCode 擴充功能主入口
@@ -42,6 +44,10 @@ export function activate(context: vscode.ExtensionContext) {
     const generator = new StubGenerator(stubDirectory);
     const watcher = new FileWatcher(workspaceRoot, config.get<string>('watchPattern', '**/*Component.java'));
     const bindingAnalyzer = new BindingAnalyzer(workspaceRoot);
+    
+    // Component 註冊表和驗證器
+    const componentRegistry = new ComponentRegistry(stubDirectory);
+    const stubValidator = new StubValidator(componentRegistry);
 
     // 註冊新的功能提供者
     const completionProvider = new DaggerCompletionProvider(scanner);
@@ -52,23 +58,38 @@ export function activate(context: vscode.ExtensionContext) {
     /**
      * 掃描並生成所有存根
      */
-    async function generateAllStubs() {
+    async function generateAllStubs(forceRegenerate: boolean = false) {
         try {
             vscode.window.setStatusBarMessage('正在掃描 Dagger Component...', 2000);
-            const components = await scanner.scan();
             
-            if (components.length === 0) {
-                vscode.window.showInformationMessage('未找到任何 Dagger Component');
-                return;
-            }
-
+            let components: any[];
             let generatedCount = 0;
-            for (const component of components) {
-                const stubPath = await generator.generateStub(component);
-                if (stubPath) {
-                    generatedCount++;
+
+            if (forceRegenerate) {
+                // 強制重新生成所有存根並更新映射
+                const mappings = await componentRegistry.regenerateAll(scanner, generator);
+                generatedCount = mappings.length;
+                components = mappings.map(m => m.component);
+            } else {
+                // 正常生成流程
+                components = await scanner.scan();
+                
+                if (components.length === 0) {
+                    vscode.window.showInformationMessage('未找到任何 Dagger Component');
+                    return;
+                }
+
+                for (const component of components) {
+                    const stubPath = await generator.generateStub(component);
+                    if (stubPath) {
+                        componentRegistry.register(component, stubPath);
+                        generatedCount++;
+                    }
                 }
             }
+
+            // 驗證所有存根
+            await stubValidator.validateStubs();
 
             vscode.window.showInformationMessage(
                 `已為 ${generatedCount} 個 Dagger Component 生成存根類別`
@@ -78,10 +99,36 @@ export function activate(context: vscode.ExtensionContext) {
         }
     }
 
+    /**
+     * 強制重新載入專案：重新掃描並生成所有存根
+     */
+    async function reloadProject() {
+        vscode.window.setStatusBarMessage('正在重新載入專案並生成存根...', 3000);
+        
+        // 清除所有映射
+        componentRegistry.clear();
+        
+        // 強制重新生成
+        await generateAllStubs(true);
+        
+        // 刷新所有提供者
+        await completionProvider.refreshComponents();
+        await definitionProvider.refreshComponents();
+        await codeLensProvider.refreshComponents();
+        
+        vscode.window.setStatusBarMessage('專案重新載入完成', 2000);
+    }
+
     // 註冊命令
     const generateCommand = vscode.commands.registerCommand(
         'daggerStubGenerator.generate',
-        generateAllStubs
+        () => generateAllStubs(false)
+    );
+
+    // 註冊重新載入專案命令
+    const reloadCommand = vscode.commands.registerCommand(
+        'daggerStubGenerator.reload',
+        reloadProject
     );
 
     // 註冊 Go to Generated 命令（用於 CodeLens）
@@ -127,18 +174,40 @@ export function activate(context: vscode.ExtensionContext) {
         if (config.get<boolean>('autoGenerate', true)) {
             const components = await scanner.scanFile(filePath);
             for (const component of components) {
-                await generator.generateStub(component);
+                const stubPath = await generator.generateStub(component);
+                if (stubPath) {
+                    componentRegistry.register(component, stubPath);
+                }
             }
             // 刷新提供者
             await completionProvider.refreshComponents();
             await definitionProvider.refreshComponents();
             await codeLensProvider.refreshComponents();
+            // 驗證存根
+            await stubValidator.validateStubs();
+        }
+    });
+
+    // 監聽工作區重新載入事件
+    const workspaceReloadDisposable = vscode.workspace.onDidChangeWorkspaceFolders(async (event) => {
+        if (event.added.length > 0 || event.removed.length > 0) {
+            console.log('工作區變更，強制重新載入專案...');
+            await reloadProject();
+        }
+    });
+
+    // 監聽配置變更事件（當 stubDirectory 變更時重新載入）
+    const configChangeDisposable = vscode.workspace.onDidChangeConfiguration(async (event) => {
+        if (event.affectsConfiguration('daggerStubGenerator.stubDirectory') ||
+            event.affectsConfiguration('daggerStubGenerator.enabled')) {
+            console.log('配置變更，重新載入專案...');
+            await reloadProject();
         }
     });
 
     // 啟動時自動生成一次
     if (config.get<boolean>('autoGenerate', true)) {
-        generateAllStubs().then(() => {
+        generateAllStubs(false).then(() => {
             // 生成完成後刷新提供者
             completionProvider.refreshComponents();
             definitionProvider.refreshComponents();
@@ -146,15 +215,31 @@ export function activate(context: vscode.ExtensionContext) {
         });
     }
 
+    // 監聽編譯任務執行（如果可能）
+    // 注意：VS Code 沒有直接的編譯事件，但我們可以在檔案儲存時驗證
+    const saveDisposable = vscode.workspace.onDidSaveTextDocument(async (document) => {
+        if (document.languageId === 'java' && document.fileName.includes('Component')) {
+            // 延遲一下再驗證，給編譯器一些時間
+            setTimeout(async () => {
+                await stubValidator.validateStubs();
+            }, 1000);
+        }
+    });
+
     // 註冊所有訂閱
     context.subscriptions.push(
         generateCommand,
+        reloadCommand,
         goToGeneratedCommand,
         watcher,
         completionDisposable,
         definitionDisposable,
         codeLensDisposable,
-        diagnosticsProvider.getDiagnosticCollection()
+        diagnosticsProvider.getDiagnosticCollection(),
+        stubValidator.getDiagnosticCollection(),
+        workspaceReloadDisposable,
+        configChangeDisposable,
+        saveDisposable
     );
 }
 
