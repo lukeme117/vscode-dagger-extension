@@ -11,6 +11,8 @@ export interface ComponentInfo {
     filePath: string;       // 原始檔案路徑
     methods: MethodInfo[]; // Component 中的方法
     modules: string[];      // 使用的 Module 類別名稱
+    dependencies: string[]; // 依賴的其他 Component 類別名稱
+    hasFactory: boolean;    // 是否包含 @Component.Factory
 }
 
 /**
@@ -19,6 +21,7 @@ export interface ComponentInfo {
 export interface MethodInfo {
     name: string;
     returnType: string;
+    parameters: string;  // 參數字串，例如："MainActivity activity" 或 "@Nullable MyObject obj"
 }
 
 /**
@@ -137,25 +140,53 @@ export class DaggerComponentScanner {
 
         const interfaceName = interfaceMatch[1];
 
-        // 提取 @Component 註解中的 modules
+        // 提取 @Component 註解中的 modules 和 dependencies（支援跨行）
         const modules: string[] = [];
-        const componentMatch = content.match(/@Component\s*\([^)]*modules\s*=\s*\{?([^}]+)\}?/);
+        const dependencies: string[] = [];
+        const componentMatch = content.match(/@Component\s*\(([\s\S]*?)\)/);
         if (componentMatch) {
-            const modulesStr = componentMatch[1];
-            const moduleMatches = modulesStr.matchAll(/(\w+)\.class/g);
-            for (const match of moduleMatches) {
-                modules.push(match[1]);
+            const annotationContent = componentMatch[1];
+            
+            // 提取 modules
+            const modulesMatch = annotationContent.match(/modules\s*=\s*\{?([^}]+)\}?/);
+            if (modulesMatch) {
+                const modulesStr = modulesMatch[1];
+                const moduleMatches = modulesStr.matchAll(/(\w+)\.class/g);
+                for (const match of moduleMatches) {
+                    modules.push(match[1]);
+                }
+            }
+            
+            // 提取 dependencies
+            const dependenciesMatch = annotationContent.match(/dependencies\s*=\s*\{?([^}]+)\}?/);
+            if (dependenciesMatch) {
+                const dependenciesStr = dependenciesMatch[1];
+                const dependencyMatches = dependenciesStr.matchAll(/(\w+)\.class/g);
+                for (const match of dependencyMatches) {
+                    dependencies.push(match[1]);
+                }
             }
         }
 
-        // 提取方法
+        // 檢查是否有 @Component.Factory
+        const hasFactory = /@Component\.Factory/.test(content) || 
+                          /interface\s+\w*\s*Factory/.test(content);
+
+        // 提取方法（支援跨行和參數）
         const methods: MethodInfo[] = [];
-        const methodRegex = /(\w+)\s+(\w+)\s*\([^)]*\)\s*;/g;
+        // 改進的正則表達式：支援跨行、參數、Annotation
+        // 使用 [\s\S] 來匹配包括換行符在內的所有字符
+        const methodRegex = /(\w+(?:\s*<[^>]+>)?(?:\s*\[\])?)\s+(\w+)\s*\(([\s\S]*?)\)\s*;/g;
         let methodMatch;
         while ((methodMatch = methodRegex.exec(content)) !== null) {
+            const returnType = methodMatch[1].trim();
+            const methodName = methodMatch[2].trim();
+            const parameters = methodMatch[3].trim();
+            
             methods.push({
-                returnType: methodMatch[1],
-                name: methodMatch[2]
+                returnType,
+                name: methodName,
+                parameters
             });
         }
 
@@ -164,7 +195,9 @@ export class DaggerComponentScanner {
             packageName,
             filePath,
             methods,
-            modules
+            modules,
+            dependencies,
+            hasFactory
         });
 
         return components;

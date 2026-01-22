@@ -12,6 +12,7 @@ import { BindingAnalyzer } from './bindingAnalyzer';
 import { ComponentRegistry } from './componentRegistry';
 import { StubValidator } from './stubValidator';
 import { JavaSourcePathManager } from './javaSourcePathManager';
+import { StubCleaner } from './stubCleaner';
 
 /**
  * VSCode 擴充功能主入口
@@ -50,6 +51,7 @@ export function activate(context: vscode.ExtensionContext) {
     const componentRegistry = new ComponentRegistry(stubDirectory);
     const stubValidator = new StubValidator(componentRegistry);
     const sourcePathManager = new JavaSourcePathManager(workspaceRoot, stubDirectory);
+    const stubCleaner = new StubCleaner(stubDirectory);
 
     // 註冊新的功能提供者
     const completionProvider = new DaggerCompletionProvider(scanner);
@@ -104,6 +106,12 @@ export function activate(context: vscode.ExtensionContext) {
                         `${failedComponents.length} 個 Component 的存根生成失敗: ${failedComponents.map(c => c.name).join(', ')}`
                     );
                 }
+            }
+
+            // 清理孤兒存根檔案
+            const deletedCount = await stubCleaner.cleanOrphanedStubs(components);
+            if (deletedCount > 0) {
+                console.log(`已清理 ${deletedCount} 個孤兒存根檔案`);
             }
 
             // 確保存根目錄在 Java 源碼路徑中

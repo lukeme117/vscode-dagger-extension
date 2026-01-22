@@ -77,9 +77,14 @@ public final class ${stubClassName} implements ${component.name} {
 
     /**
      * 建立 Component 實例（使用預設 Module）
+     * 注意：只有當所有 Modules 都是抽象的或都有無參數建構子時，Dagger 才會生成此方法
      */
+    ${component.hasFactory ? '@Deprecated' : ''}
     public static ${component.name} create() {
-        return builder().build();
+        ${component.hasFactory ? 
+            '// 如果 Component 有 Factory，應該使用 factory().create()\n        return factory().create();' :
+            'return builder().build();'
+        }
     }
 
 ${componentMethods}
@@ -98,12 +103,15 @@ ${builderClass}
         }
 
         const methods = component.methods.map(method => {
+            // 使用原始參數字串，保留所有 Annotation 和類型資訊
+            const parameters = method.parameters || '';
+            
             return `    /**
      * 實作 ${component.name}.${method.name}()
      * 實際實作由 Dagger 在編譯時生成
      */
     @Override
-    public ${method.returnType} ${method.name}() {
+    public ${method.returnType} ${method.name}(${parameters}) {
         throw new UnsupportedOperationException("此方法應由 Dagger 生成的實作類別提供");
     }`;
         }).join('\n\n');
@@ -129,15 +137,26 @@ ${builderClass}
     }
 
     /**
-     * 生成 Builder 類別
+     * 生成 Builder 類別或 Factory
      */
     private generateBuilderClass(component: ComponentInfo): string {
-        const fields = component.modules.map(m => {
+        // 檢查是否有 Factory
+        if (component.hasFactory) {
+            return this.generateFactory(component);
+        }
+
+        // 生成 Builder
+        const moduleFields = component.modules.map(m => {
             const fieldName = this.toCamelCase(m);
             return `    private ${m} ${fieldName};`;
         }).join('\n');
 
-        const builderMethods = component.modules.map(m => {
+        const dependencyFields = component.dependencies?.map(d => {
+            const fieldName = this.toCamelCase(d);
+            return `    private ${d} ${fieldName};`;
+        }).join('\n') || '';
+
+        const moduleMethods = component.modules.map(m => {
             const methodName = this.toCamelCase(m);
             return `    public Builder ${methodName}(${m} ${methodName}) {
         this.${methodName} = ${methodName};
@@ -145,16 +164,31 @@ ${builderClass}
     }`;
         }).join('\n\n');
 
+        const dependencyMethods = component.dependencies?.map(d => {
+            const methodName = this.toCamelCase(d);
+            return `    public Builder ${methodName}(${d} ${methodName}) {
+        this.${methodName} = ${methodName};
+        return this;
+    }`;
+        }).join('\n\n') || '';
+
+        const allFields = moduleFields + (dependencyFields ? '\n' + dependencyFields : '');
+        const allMethods = moduleMethods + (dependencyMethods ? '\n\n' + dependencyMethods : '');
+
+        // 檢查是否應該生成 create() 方法
+        // 如果沒有 modules 和 dependencies，或者所有 modules 都是抽象的，可以生成 create()
+        const canCreate = component.modules.length === 0 && (!component.dependencies || component.dependencies.length === 0);
+
         return `    /**
      * Builder 類別
      */
     public static final class Builder {
-${fields}
+${allFields}
 
         private Builder() {
         }
 
-${builderMethods}
+${allMethods}
 
         /**
          * 建立 Component 實例
@@ -163,6 +197,31 @@ ${builderMethods}
             // 實際實作由 Dagger 在編譯時生成
             throw new UnsupportedOperationException("此方法應由 Dagger 生成的實作類別提供");
         }
+    }`;
+    }
+
+    /**
+     * 生成 Factory（如果 Component 有 @Component.Factory）
+     */
+    private generateFactory(component: ComponentInfo): string {
+        return `    /**
+     * Factory 介面（用於 @Component.Factory）
+     * 實際的 Factory 介面定義在 ${component.name} 中
+     */
+    public interface Factory {
+        /**
+         * 建立 Component 實例
+         * 參數由實際的 Factory 介面定義決定
+         */
+        ${component.name} create();
+    }
+
+    /**
+     * Factory 實例
+     */
+    public static Factory factory() {
+        // 實際實作由 Dagger 在編譯時生成
+        throw new UnsupportedOperationException("此方法應由 Dagger 生成的實作類別提供");
     }`;
     }
 

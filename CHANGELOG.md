@@ -1,5 +1,26 @@
 # 更新日誌
 
+## [2.3.0] - 2026-01-22
+
+### 🐛 重要修復
+
+- **修復 Component 方法參數遺失問題**：現在正確捕捉和生成方法參數，支援 Member Injection
+- **修復 settings.json 解析風險**：使用 VS Code Configuration API 取代直接 JSON 解析，支援 JSONC 格式
+- **改進 Regex 解析**：支援跨行方法宣告和參數中的 Annotation
+
+### ✨ 新功能
+
+- **支援 @Component.Factory**：自動檢測並生成 Factory 方法
+- **支援 dependencies 屬性**：解析並生成 Component 依賴的 setter 方法
+- **存根檔案清理機制**：自動清理不再對應任何 Component 的舊存根檔案
+- **改進 create() 方法邏輯**：根據是否有 Factory 標記為 @Deprecated
+
+### 🔧 改進
+
+- 改進方法參數解析，支援 Annotation 和複雜類型
+- 改進 Builder 生成，包含 dependencies 支援
+- 自動清理孤兒存根檔案，保持專案整潔
+
 ## [2.2.0] - 2026-01-22
 
 ### 🔧 重要改進
