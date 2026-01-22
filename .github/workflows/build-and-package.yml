@@ -13,6 +13,9 @@ on:
       - master
   workflow_dispatch:  # 允許手動觸發
 
+permissions:
+  contents: write  # 需要寫入權限來創建 release
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -70,8 +73,10 @@ jobs:
         fi
 
     - name: Create Release (on version change or tag push)
-      if: steps.check_tag.outputs.exists == 'false' || startsWith(github.ref, 'refs/tags/v')
-      uses: softprops/action-gh-release@v1
+      if: |
+        (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))) &&
+        (steps.check_tag.outputs.exists == 'false' || startsWith(github.ref, 'refs/tags/v'))
+      uses: softprops/action-gh-release@v2
       with:
         files: '*.vsix'
         tag_name: ${{ steps.get_version.outputs.tag }}
