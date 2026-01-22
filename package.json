@@ -2,7 +2,7 @@
   "name": "dagger-stub-generator",
   "displayName": "Google Dagger Stub Generator",
   "description": "自動為 Google Dagger Component 生成存根類別，讓 IDE 能夠識別自動生成的 Dagger 類別",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -19,6 +19,11 @@
       {
         "command": "daggerStubGenerator.generate",
         "title": "Dagger: Generate Stubs",
+        "category": "Dagger"
+      },
+      {
+        "command": "daggerStubGenerator.goToGenerated",
+        "title": "Go to Generated Class",
         "category": "Dagger"
       }
     ],

@@ -1,5 +1,20 @@
 # 更新日誌
 
+## [2.0.0] - 2026-01-22
+
+### ✨ 新功能
+
+- **自動補完 DaggerXxxComponent**：當使用者輸入 "Dagger" 時，自動提供所有 Dagger Component 的補完建議
+- **Go to Definition**：在 `DaggerXxxComponent` 上按 F12 可跳轉到對應的 `@Component` interface
+- **CodeLens 支援**：在 `@Component` 註解上方顯示「Generated: DaggerXxxComponent」，點擊可跳轉到生成的存根類別
+- **Diagnostics 支援**：將 Google Dagger 編譯錯誤轉換為更友好的 VS Code 診斷訊息
+- **Binding 分析器**：支援分析 `@Provides`、`@Binds`、`@Inject constructor`，列出 Component 能提供的 binding
+
+### 🔧 改進
+
+- 改進檔案監聽機制，自動刷新補完和定義提供者
+- 優化 Component 掃描性能
+
 ## [1.1.0] - 2026-01-22
 
 ### 🔒 安全性改進

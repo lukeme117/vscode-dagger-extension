@@ -4,6 +4,11 @@ import * as fs from 'fs';
 import { DaggerComponentScanner } from './scanner';
 import { StubGenerator } from './stubGenerator';
 import { FileWatcher } from './fileWatcher';
+import { DaggerCompletionProvider } from './completionProvider';
+import { DaggerDefinitionProvider } from './definitionProvider';
+import { DaggerCodeLensProvider } from './codeLensProvider';
+import { DaggerDiagnosticsProvider } from './diagnosticsProvider';
+import { BindingAnalyzer } from './bindingAnalyzer';
 
 /**
  * VSCode 擴充功能主入口
@@ -36,6 +41,13 @@ export function activate(context: vscode.ExtensionContext) {
     const scanner = new DaggerComponentScanner(workspaceRoot);
     const generator = new StubGenerator(stubDirectory);
     const watcher = new FileWatcher(workspaceRoot, config.get<string>('watchPattern', '**/*Component.java'));
+    const bindingAnalyzer = new BindingAnalyzer(workspaceRoot);
+
+    // 註冊新的功能提供者
+    const completionProvider = new DaggerCompletionProvider(scanner);
+    const definitionProvider = new DaggerDefinitionProvider(scanner);
+    const codeLensProvider = new DaggerCodeLensProvider(scanner);
+    const diagnosticsProvider = new DaggerDiagnosticsProvider(workspaceRoot);
 
     /**
      * 掃描並生成所有存根
@@ -72,22 +84,78 @@ export function activate(context: vscode.ExtensionContext) {
         generateAllStubs
     );
 
-    // 檔案變更時自動更新
+    // 註冊 Go to Generated 命令（用於 CodeLens）
+    const goToGeneratedCommand = vscode.commands.registerCommand(
+        'daggerStubGenerator.goToGenerated',
+        async (component: any) => {
+            const stubClassName = `Dagger${component.name}`;
+            const stubPath = path.join(
+                stubDirectory,
+                ...component.packageName.split('.'),
+                `${stubClassName}.java`
+            );
+
+            if (fs.existsSync(stubPath)) {
+                const uri = vscode.Uri.file(stubPath);
+                const document = await vscode.workspace.openTextDocument(uri);
+                await vscode.window.showTextDocument(document);
+            } else {
+                vscode.window.showWarningMessage(`存根類別尚未生成: ${stubPath}`);
+            }
+        }
+    );
+
+    // 註冊語言功能提供者
+    const completionDisposable = vscode.languages.registerCompletionItemProvider(
+        { scheme: 'file', language: 'java' },
+        completionProvider,
+        'D', 'a', 'g', 'g', 'e', 'r'
+    );
+
+    const definitionDisposable = vscode.languages.registerDefinitionProvider(
+        { scheme: 'file', language: 'java' },
+        definitionProvider
+    );
+
+    const codeLensDisposable = vscode.languages.registerCodeLensProvider(
+        { scheme: 'file', language: 'java' },
+        codeLensProvider
+    );
+
+    // 監聽檔案變更時自動更新並刷新提供者
     watcher.onFileChanged(async (filePath) => {
         if (config.get<boolean>('autoGenerate', true)) {
             const components = await scanner.scanFile(filePath);
             for (const component of components) {
                 await generator.generateStub(component);
             }
+            // 刷新提供者
+            await completionProvider.refreshComponents();
+            await definitionProvider.refreshComponents();
+            await codeLensProvider.refreshComponents();
         }
     });
 
     // 啟動時自動生成一次
     if (config.get<boolean>('autoGenerate', true)) {
-        generateAllStubs();
+        generateAllStubs().then(() => {
+            // 生成完成後刷新提供者
+            completionProvider.refreshComponents();
+            definitionProvider.refreshComponents();
+            codeLensProvider.refreshComponents();
+        });
     }
 
-    context.subscriptions.push(generateCommand, watcher);
+    // 註冊所有訂閱
+    context.subscriptions.push(
+        generateCommand,
+        goToGeneratedCommand,
+        watcher,
+        completionDisposable,
+        definitionDisposable,
+        codeLensDisposable,
+        diagnosticsProvider.getDiagnosticCollection()
+    );
 }
 
 export function deactivate() {
