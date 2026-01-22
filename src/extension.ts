@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
-import { DaggerComponentScanner } from './scanner';
+import { DaggerComponentScanner, ComponentInfo } from './scanner';
 import { StubGenerator } from './stubGenerator';
 import { FileWatcher } from './fileWatcher';
 import { DaggerCompletionProvider } from './completionProvider';
@@ -11,6 +11,7 @@ import { DaggerDiagnosticsProvider } from './diagnosticsProvider';
 import { BindingAnalyzer } from './bindingAnalyzer';
 import { ComponentRegistry } from './componentRegistry';
 import { StubValidator } from './stubValidator';
+import { JavaSourcePathManager } from './javaSourcePathManager';
 
 /**
  * VSCode 擴充功能主入口
@@ -48,6 +49,7 @@ export function activate(context: vscode.ExtensionContext) {
     // Component 註冊表和驗證器
     const componentRegistry = new ComponentRegistry(stubDirectory);
     const stubValidator = new StubValidator(componentRegistry);
+    const sourcePathManager = new JavaSourcePathManager(workspaceRoot, stubDirectory);
 
     // 註冊新的功能提供者
     const completionProvider = new DaggerCompletionProvider(scanner);
@@ -79,21 +81,47 @@ export function activate(context: vscode.ExtensionContext) {
                     return;
                 }
 
+                const failedComponents: any[] = [];
+
                 for (const component of components) {
-                    const stubPath = await generator.generateStub(component);
-                    if (stubPath) {
-                        componentRegistry.register(component, stubPath);
-                        generatedCount++;
+                    try {
+                        const stubPath = await generator.generateStub(component);
+                        if (stubPath) {
+                            componentRegistry.register(component, stubPath);
+                            generatedCount++;
+                        } else {
+                            failedComponents.push(component);
+                        }
+                    } catch (error) {
+                        console.error(`生成存根失敗: ${component.name}`, error);
+                        failedComponents.push(component);
                     }
                 }
+
+                // 如果有失敗的，顯示警告
+                if (failedComponents.length > 0) {
+                    vscode.window.showWarningMessage(
+                        `${failedComponents.length} 個 Component 的存根生成失敗: ${failedComponents.map(c => c.name).join(', ')}`
+                    );
+                }
             }
+
+            // 確保存根目錄在 Java 源碼路徑中
+            await sourcePathManager.ensureStubDirectoryInSourcePath();
 
             // 驗證所有存根
             await stubValidator.validateStubs();
 
-            vscode.window.showInformationMessage(
-                `已為 ${generatedCount} 個 Dagger Component 生成存根類別`
-            );
+            if (generatedCount > 0) {
+                vscode.window.showInformationMessage(
+                    `已為 ${generatedCount} 個 Dagger Component 生成存根類別`,
+                    '重新載入視窗'
+                ).then(selection => {
+                    if (selection === '重新載入視窗') {
+                        vscode.commands.executeCommand('workbench.action.reloadWindow');
+                    }
+                });
+            }
         } catch (error) {
             vscode.window.showErrorMessage(`生成存根時發生錯誤: ${error}`);
         }

@@ -39,12 +39,14 @@ export class StubGenerator {
      * 生成存根類別內容
      */
     private generateStubContent(component: ComponentInfo, stubClassName: string): string {
-        const builderMethods = this.generateBuilderMethods(component);
         const builderClass = this.generateBuilderClass(component);
+        const componentMethods = this.generateComponentMethods(component);
+        const filePath = component.filePath.replace(/\\/g, '/');
 
         return `package ${component.packageName};
 
 import javax.annotation.processing.Generated;
+import dagger.Component;
 
 /**
  * 此檔案由 Dagger Stub Generator 自動生成
@@ -53,11 +55,14 @@ import javax.annotation.processing.Generated;
  * 實際的實作類別會在編譯時由 Dagger 自動生成
  * 
  * 原始 Component: ${component.name}
+ * 原始檔案: ${filePath}
  * 生成時間: ${new Date().toISOString()}
+ * 
+ * @see ${component.packageName}.${component.name}
  */
-@Generated(value = "dagger-stub-generator")
-@SuppressWarnings("all")
-public final class ${stubClassName} {
+@Generated(value = "dagger-stub-generator", date = "${new Date().toISOString()}")
+@SuppressWarnings({"all", "unchecked", "rawtypes"})
+public final class ${stubClassName} implements ${component.name} {
     
     private ${stubClassName}() {
         throw new UnsupportedOperationException("此類別不應被直接實例化");
@@ -77,9 +82,33 @@ public final class ${stubClassName} {
         return builder().build();
     }
 
+${componentMethods}
+
 ${builderClass}
 }
 `;
+    }
+
+    /**
+     * 生成 Component 介面的方法實作
+     */
+    private generateComponentMethods(component: ComponentInfo): string {
+        if (component.methods.length === 0) {
+            return '';
+        }
+
+        const methods = component.methods.map(method => {
+            return `    /**
+     * 實作 ${component.name}.${method.name}()
+     * 實際實作由 Dagger 在編譯時生成
+     */
+    @Override
+    public ${method.returnType} ${method.name}() {
+        throw new UnsupportedOperationException("此方法應由 Dagger 生成的實作類別提供");
+    }`;
+        }).join('\n\n');
+
+        return methods;
     }
 
     /**
