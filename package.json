@@ -126,7 +126,11 @@
         },
         "daggerStubGenerator.language": {
           "type": "string",
-          "enum": ["auto", "en", "zh-TW"],
+          "enum": [
+            "auto",
+            "en",
+            "zh-TW"
+          ],
           "default": "auto",
           "description": "Extension language (auto = use VS Code language) / 擴展語言（auto = 使用 VS Code 語言）"
         }
@@ -138,11 +142,13 @@
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "verify-deps": "node -e \"require('java-parser'); console.log('✓ java-parser is available')\"",
+    "optimize-icon": "node scripts/optimize-icon.js",
     "package": "vsce package --no-yarn"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.80.0",
+    "sharp": "^0.34.5",
     "typescript": "^5.0.0"
   },
   "dependencies": {
