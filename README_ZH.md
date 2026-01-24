@@ -1,6 +1,6 @@
 # Google Dagger Stub Generator - VS Code 擴充功能
 
-[![Version](https://img.shields.io/badge/version-2.3.0-blue.svg)](https://github.com/your-repo/vscode-dagger-extension)
+[![Version](https://img.shields.io/badge/version-2.4.0-blue.svg)](https://github.com/your-repo/vscode-dagger-extension)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 ## 📋 簡介
@@ -9,7 +9,7 @@
 
 當你使用 `DaggerConfigComponent.create()` 時，IDE 會顯示錯誤，因為這個類別在編譯前不存在。這個擴充功能會自動為所有 `@Component` 介面生成存根類別，讓 IDE 能夠正確識別和提供自動完成功能。
 
-**但這只是開始！** 這個擴充功能提供了一套完整的開發者工具，以增強您的 Dagger 開發體驗。
+**但這只是開始！** 這個擴充功能提供了一套完整的開發者工具，以增強您的 Dagger 開發體驗，包括進階錯誤診斷、互動式依賴關係圖和智能程式碼導航。
 
 ---
 
@@ -53,12 +53,33 @@
 - **Dagger Explorer**（側邊欄樹狀檢視）：
   - 視覺化專案中所有 Components 和 Subcomponents
   - 展開查看：
-    - **Modules**（每個 Component 使用的模組）
+    - **Modules**（每個 Component 使用的模組，包含綁定方法名稱）
     - **Dependencies**（Component 之間的依賴關係）
     - **Provided Types**（Component 提供的所有類型）
     - **Component Methods**（公開 API）
+  - **搜尋與篩選**：
+    - 依類型名稱、模組名稱或作用域搜尋
+    - 依作用域篩選（Singleton、無作用域等）
+    - 篩選僅顯示 Hilt 元件
+    - 篩選僅顯示有問題的元件
+  - **豐富的節點資訊**：
+    - 在元件節點上顯示提供的類型數量和作用域
+    - 以特殊圖示標示 Hilt 元件
+    - 高亮顯示有缺失綁定或其他問題的元件
   - 點擊節點可導航到其定義
   - 檔案變更時即時更新
+  - 可折疊群組，更好的組織結構
+
+- **互動式依賴關係圖**（編輯器 Webview 面板）：
+  - 在互動式圖表中視覺化完整的依賴關係
+  - **節點類型**：Components、Modules、Bindings 和 Types
+  - **邊緣類型**：Component-Module、Component-Dependency、Module-Binding、Binding-Dependency
+  - **互動功能**：
+    - 平移和縮放進行導航
+    - 依類型搜尋和篩選節點
+    - 點擊節點跳轉到原始碼
+    - 重新整理以更新圖表資料
+  - 從 Dagger Explorer 工具列或命令面板開啟
 
 ### 🚀 快速建立模板
 
@@ -92,10 +113,26 @@
   - 分析建構函數注入
   - 追蹤綁定來源和作用域
 
-- **錯誤診斷**：
-  - 偵測缺失的綁定
-  - 建議 `@Provides` / `@Module` 範例
-  - 提供有用的錯誤訊息
+- **進階錯誤診斷與快速修復**：
+  - **錯誤檢測**：
+    - 缺失綁定（包含 @BindsInstance 和 @Inject 建構函數檢查）
+    - 重複綁定（排除 Multibindings）
+    - 作用域不相容（Component 作用域 vs. Binding 作用域）
+    - Component 之間的循環依賴
+  - **智能過濾**：
+    - 忽略 Members Injection 方法（void 返回類型）
+    - 忽略 Subcomponent Factory 方法
+    - 忽略 Builder/Factory（Component 自身的部分）
+    - 掃描 stub 目錄以避免誤報
+  - **Quick Fix 操作**：
+    - **建立 @Provides 方法**：一鍵生成 @Provides 方法
+    - **建立 @Binds 方法**：一鍵生成 @Binds 方法
+    - **建立新 Module**：生成包含綁定的新 Module 類別
+    - **移除重複綁定**：刪除重複的綁定方法
+    - **移除不相容的作用域**：移除導致衝突的作用域註解
+    - **將 Subcomponent 加入 Module**：自動將 Subcomponent 加入 Module 的 subcomponents 參數
+  - **視覺指示器**：錯誤和警告顯示在 VS Code Problems 面板中
+  - **上下文感知**：根據錯誤類型提供適當的修復選項
 
 ### 🛠️ 技術卓越
 
@@ -194,7 +231,13 @@ npm run package
 - **建立 Dagger Component** - 生成新的 Component 模板
 - **建立 Dagger Subcomponent** - 生成新的 Subcomponent 模板
 - **建立 Dagger Module** - 生成新的 Module 模板
-- **重新整理 Dagger Explorer** - 重新整理依賴樹檢視
+- **Dagger: 開啟依賴關係圖** - 在編輯器中開啟互動式依賴關係圖
+- **Dagger: 重新整理依賴關係圖** - 重新整理依賴關係圖
+- **Dagger: 重新整理選項** - 下拉選單以重新整理樹狀圖或關係圖
+- **Dagger: 篩選選項** - 篩選設定下拉選單（僅 Hilt、僅問題）
+- **Dagger: 在樹狀圖中搜尋** - 搜尋元件、模組或類型
+- **Dagger: 依作用域篩選** - 依作用域篩選元件
+- **Dagger: 清除篩選** - 清除所有活動的篩選
 
 ### 使用 Dagger Explorer
 
@@ -202,6 +245,39 @@ npm run package
 2. 瀏覽專案中的所有 Components
 3. 展開節點以查看 Modules、Dependencies 和 Provided Types
 4. 點擊任何節點以導航到其定義
+5. 使用工具列按鈕：
+   - **重新整理選項**（下拉選單）：重新整理樹狀圖或關係圖
+   - **開啟關係圖**：開啟互動式依賴關係圖
+   - **搜尋**：搜尋特定的元件或類型
+   - **依作用域篩選**：依作用域篩選元件
+   - **篩選選項**（下拉選單）：切換僅 Hilt 或僅問題篩選
+   - **清除篩選**：移除所有活動的篩選
+
+### 使用互動式依賴關係圖
+
+1. 從 Dagger Explorer 工具列或命令面板開啟關係圖
+2. 關係圖會在編輯器區域以 webview 面板開啟
+3. **導航**：
+   - 平移：點擊並拖曳
+   - 縮放：滑鼠滾輪或手勢縮放
+4. **搜尋**：使用搜尋框尋找特定節點
+5. **篩選**：切換節點類型篩選（Components、Modules、Bindings、Types）
+6. **跳轉到程式碼**：點擊任何節點以導航到其原始碼
+7. **重新整理**：點擊重新整理按鈕以更新最新變更
+
+### 使用 Quick Fix
+
+當您在 Problems 面板中看到錯誤時：
+
+1. 點擊燈泡圖示（💡）或按 `Ctrl+.`（Windows/Linux）/ `Cmd+.`（Mac）
+2. 從可用的 Quick Fix 選項中選擇：
+   - **建立 @Provides 方法**：在當前檔案中新增 @Provides 方法
+   - **建立 @Binds 方法**：在當前檔案中新增 @Binds 方法
+   - **建立新 Module**：建立包含綁定的新 Module 檔案
+   - **移除重複**：刪除重複的綁定方法
+   - **移除作用域**：移除不相容的作用域註解
+   - **將 Subcomponent 加入 Module**：將 Subcomponent 加入 Module 的 subcomponents 參數
+3. 程式碼會自動插入或修改
 
 ### 導航功能
 
@@ -326,6 +402,33 @@ public final class DaggerConfigComponent implements ConfigComponent {
 
 ## 🎨 功能展示
 
+### 錯誤診斷與 Quick Fix
+
+**缺失綁定檢測**：
+- 檢測 Component 需要但無法提供的類型
+- 檢查 @Inject 建構函數、@BindsInstance 和現有綁定
+- 提供上下文感知的 Quick Fix 選項
+
+**重複綁定檢測**：
+- 識別同一類型被多次綁定的情況（排除 Multibindings）
+- 提供移除重複綁定的選項
+
+**作用域不相容檢測**：
+- 當綁定的作用域與其 Component 的作用域不相容時發出警告
+- 提供移除不相容作用域註解的選項
+
+**循環依賴檢測**：
+- 檢測 Components 之間的循環依賴
+- 顯示依賴循環路徑
+
+### 互動式依賴關係圖
+
+視覺化您完整的 Dagger 依賴結構：
+- 查看所有 Components、Modules、Bindings 及其關係
+- 透過平移和縮放進行導航
+- 搜尋和篩選以尋找特定項目
+- 點擊節點直接跳轉到原始碼
+
 ### 懸停資訊
 
 滑鼠移到 `@Inject` 欄位上：
@@ -365,23 +468,41 @@ public class AppModule {
 
 ### Dagger Explorer
 
-視覺化您的依賴圖：
+以豐富的資訊視覺化您的依賴圖：
 
 ```
 📦 Dagger Explorer
-├── 📦 AppComponent
+├── 📦 AppComponent (@Singleton) [5 types] [Hilt] ⚠️
 │   ├── 📁 Modules (2)
 │   │   ├── AppModule
+│   │   │   ├── MyService provideMyService() (@Singleton)
+│   │   │   └── ApiClient provideApiClient() (@Singleton)
 │   │   └── NetworkModule
+│   │       └── Retrofit provideRetrofit() (@Singleton)
 │   ├── 🔗 Dependencies (1)
 │   │   └── DatabaseComponent
 │   └── 📋 Provided Types (5)
 │       ├── MyService
 │       ├── ApiClient
 │       └── ...
-└── 📦 ActivityComponent
+└── 📦 ActivityComponent [3 types]
     └── ...
 ```
+
+**圖例**：
+- `[@Singleton]` - Component 作用域
+- `[5 types]` - 提供的類型數量
+- `[Hilt]` - Hilt 元件指示器
+- `⚠️` - 元件有問題（例如：缺失綁定）
+
+### 互動式依賴關係圖
+
+依賴關係圖提供您 Dagger 依賴結構的視覺表示：
+
+- **節點**：依類型顏色編碼（Components、Modules、Bindings、Types）
+- **邊緣**：顯示關係（使用、提供、依賴於）
+- **佈局**：自動力導向佈局，便於導航
+- **互動性**：點擊節點跳轉到程式碼，搜尋和篩選特定項目
 
 ---
 
@@ -434,6 +555,23 @@ public class AppModule {
 1. 點擊 Dagger Explorer 工具列中的重新整理按鈕
 2. 執行「Dagger: 生成存根」命令
 3. 確保您的 Components 已正確標註 `dagger.Component` 的 `@Component`
+4. 檢查是否有活動的篩選（嘗試「清除篩選」命令）
+
+### 問題：Quick Fix 沒有出現
+
+**解決方案**：
+1. 確保錯誤來自 Dagger 擴充功能（檢查 Problems 面板中的來源）
+2. 確認檔案已儲存
+3. 嘗試重新載入視窗
+4. 檢查設定中擴充功能是否已啟用
+
+### 問題：依賴關係圖是空的或沒有更新
+
+**解決方案**：
+1. 點擊關係圖面板中的重新整理按鈕
+2. 執行「Dagger: 生成存根」以確保元件已掃描
+3. 檢查 Components 是否已定義 Modules 或 Dependencies
+4. 嘗試關閉並重新開啟關係圖面板
 
 ---
 
@@ -468,6 +606,31 @@ ConfigService service;  // ← 滑鼠移到這裡查看：由 AppModule 提供�
 @Inject
 ConfigService service;  // ← Ctrl+點擊跳轉到 @Provides 方法
 ```
+
+### 使用 Quick Fix
+
+當您看到缺失綁定錯誤時：
+
+```java
+@Component(modules = AppModule.class)
+public interface AppComponent {
+    UserService userService();  // ← 錯誤：缺失綁定
+}
+```
+
+**Quick Fix 選項**：
+1. **建立 @Provides 方法** → 新增到 AppModule：
+   ```java
+   @Provides
+   UserService provideUserService() {
+       // TODO: 實作提供邏輯
+       return new UserService();
+   }
+   ```
+
+2. **建立新 Module** → 建立包含綁定的 UserServiceModule
+
+3. **建立 @Binds 方法** → 新增抽象 @Binds 方法（如果使用介面）
 
 ---
 

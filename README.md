@@ -1,6 +1,6 @@
 # Google Dagger Stub Generator - VS Code Extension
 
-[![Version](https://img.shields.io/badge/version-2.3.0-blue.svg)](https://github.com/your-repo/vscode-dagger-extension)
+[![Version](https://img.shields.io/badge/version-2.4.0-blue.svg)](https://github.com/your-repo/vscode-dagger-extension)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 ## 📋 Introduction
@@ -9,7 +9,7 @@ This VS Code extension solves a common problem with the Google Dagger dependency
 
 When you use `DaggerConfigComponent.create()`, the IDE shows an error because this class doesn't exist before compilation. This extension automatically generates stub classes for all `@Component` interfaces, allowing the IDE to correctly recognize and provide autocomplete functionality.
 
-**But that's just the beginning!** This extension provides a comprehensive set of developer tools to enhance your Dagger development experience.
+**But that's just the beginning!** This extension provides a comprehensive set of developer tools to enhance your Dagger development experience, including advanced error diagnosis, interactive dependency graphs, and intelligent code navigation.
 
 ---
 
@@ -53,12 +53,33 @@ When you use `DaggerConfigComponent.create()`, the IDE shows an error because th
 - **Dagger Explorer** (Sidebar TreeView):
   - Visualize all Components and Subcomponents in your project
   - Expand to view:
-    - **Modules** used by each component
+    - **Modules** used by each component (with binding method names)
     - **Dependencies** between components
     - **Provided Types** (all types provided by the component)
     - **Component Methods** (public API)
+  - **Search & Filter**:
+    - Search by type name, module name, or scope
+    - Filter by scope (Singleton, No Scope, etc.)
+    - Filter to show only Hilt components
+    - Filter to show only components with problems
+  - **Rich Node Information**:
+    - Display provided type count and scope on component nodes
+    - Indicate Hilt components with special icons
+    - Highlight components with missing bindings or other issues
   - Click nodes to navigate to their definitions
   - Real-time updates when files change
+  - Collapsible groups for better organization
+
+- **Interactive Dependency Graph** (Editor Webview Panel):
+  - Visualize complete dependency relationships in an interactive graph
+  - **Node Types**: Components, Modules, Bindings, and Types
+  - **Edge Types**: Component-Module, Component-Dependency, Module-Binding, Binding-Dependency
+  - **Interactive Features**:
+    - Pan and zoom for navigation
+    - Search and filter nodes by type
+    - Click nodes to jump to source code
+    - Refresh to update graph data
+  - Open from Dagger Explorer toolbar or command palette
 
 ### 🚀 Quick Boilerplate Generation
 
@@ -92,10 +113,26 @@ When you use `DaggerConfigComponent.create()`, the IDE shows an error because th
   - Analyzes constructor injection
   - Tracks binding sources and scopes
 
-- **Error Diagnosis**:
-  - Detects missing bindings
-  - Suggests `@Provides` / `@Module` examples
-  - Provides helpful error messages
+- **Advanced Error Diagnosis & Quick Fix**:
+  - **Error Detection**:
+    - Missing bindings (with @BindsInstance and @Inject constructor checks)
+    - Duplicate bindings (excluding Multibindings)
+    - Scope incompatibility (Component scope vs. Binding scope)
+    - Circular dependencies between Components
+  - **Smart Filtering**:
+    - Ignores Members Injection methods (void return types)
+    - Ignores Subcomponent Factory methods
+    - Ignores Builder/Factory (Component's own parts)
+    - Scans stub directory to avoid false positives
+  - **Quick Fix Actions**:
+    - **Create @Provides method**: One-click generation of @Provides method
+    - **Create @Binds method**: One-click generation of @Binds method
+    - **Create new Module**: Generate a new Module class with the binding
+    - **Remove duplicate binding**: Delete duplicate binding methods
+    - **Remove incompatible scope**: Remove scope annotations causing conflicts
+    - **Add Subcomponent to Module**: Automatically add Subcomponent to Module's subcomponents parameter
+  - **Visual Indicators**: Errors and warnings displayed in VS Code Problems panel
+  - **Context-Aware**: Provides appropriate fixes based on error type
 
 ### 🛠️ Technical Excellence
 
@@ -194,7 +231,13 @@ Use the command palette (`Ctrl+Shift+P` or `Cmd+Shift+P`) to access:
 - **Create Dagger Component** - Generate a new Component template
 - **Create Dagger Subcomponent** - Generate a new Subcomponent template
 - **Create Dagger Module** - Generate a new Module template
-- **Refresh Dagger Explorer** - Refresh the dependency tree view
+- **Dagger: Open Dependency Graph** - Open interactive dependency graph in editor
+- **Dagger: Refresh Dependency Graph** - Refresh the dependency graph
+- **Dagger: Refresh Options** - Dropdown menu to refresh Tree or Graph
+- **Dagger: Filter Options** - Dropdown menu for filter settings (Hilt Only, Problems Only)
+- **Dagger: Search in Tree** - Search for components, modules, or types
+- **Dagger: Filter by Scope** - Filter components by scope
+- **Dagger: Clear Filters** - Clear all active filters
 
 ### Using the Dagger Explorer
 
@@ -202,6 +245,39 @@ Use the command palette (`Ctrl+Shift+P` or `Cmd+Shift+P`) to access:
 2. Browse all Components in your project
 3. Expand nodes to see Modules, Dependencies, and Provided Types
 4. Click on any node to navigate to its definition
+5. Use the toolbar buttons:
+   - **Refresh Options** (dropdown): Refresh Tree or Graph
+   - **Open Graph**: Open interactive dependency graph
+   - **Search**: Search for specific components or types
+   - **Filter by Scope**: Filter components by scope
+   - **Filter Options** (dropdown): Toggle Hilt Only or Problems Only filters
+   - **Clear Filters**: Remove all active filters
+
+### Using the Interactive Dependency Graph
+
+1. Open the graph from Dagger Explorer toolbar or command palette
+2. The graph opens as a webview panel in the editor area
+3. **Navigate**:
+   - Pan: Click and drag
+   - Zoom: Mouse wheel or pinch gesture
+4. **Search**: Use the search box to find specific nodes
+5. **Filter**: Toggle node type filters (Components, Modules, Bindings, Types)
+6. **Jump to Code**: Click any node to navigate to its source code
+7. **Refresh**: Click refresh button to update graph with latest changes
+
+### Using Quick Fix
+
+When you see an error in the Problems panel:
+
+1. Click the lightbulb icon (💡) or press `Ctrl+.` (Windows/Linux) / `Cmd+.` (Mac)
+2. Select from available Quick Fix options:
+   - **Create @Provides method**: Adds a @Provides method to the current file
+   - **Create @Binds method**: Adds a @Binds method to the current file
+   - **Create new Module**: Creates a new Module file with the binding
+   - **Remove duplicate**: Deletes duplicate binding methods
+   - **Remove scope**: Removes incompatible scope annotations
+   - **Add Subcomponent to Module**: Adds Subcomponent to Module's subcomponents parameter
+3. The code is automatically inserted or modified
 
 ### Navigation Features
 
@@ -326,6 +402,33 @@ This ensures that even if the project uses both Google Dagger and Spring Boot, i
 
 ## 🎨 Feature Showcase
 
+### Error Diagnosis & Quick Fix
+
+**Missing Binding Detection**:
+- Detects when a Component requires a type that cannot be provided
+- Checks for @Inject constructors, @BindsInstance, and existing bindings
+- Provides context-aware Quick Fix options
+
+**Duplicate Binding Detection**:
+- Identifies when the same type is bound multiple times (excluding Multibindings)
+- Offers to remove duplicate bindings
+
+**Scope Incompatibility Detection**:
+- Warns when a binding's scope is incompatible with its Component's scope
+- Offers to remove the incompatible scope annotation
+
+**Circular Dependency Detection**:
+- Detects circular dependencies between Components
+- Shows the dependency cycle path
+
+### Interactive Dependency Graph
+
+Visualize your entire Dagger dependency structure:
+- See all Components, Modules, Bindings, and their relationships
+- Navigate by panning and zooming
+- Search and filter to find specific items
+- Click nodes to jump directly to source code
+
 ### Hover Information
 
 Hover over an `@Inject` field:
@@ -365,23 +468,41 @@ public class AppModule {
 
 ### Dagger Explorer
 
-Visualize your dependency graph:
+Visualize your dependency graph with rich information:
 
 ```
 📦 Dagger Explorer
-├── 📦 AppComponent
+├── 📦 AppComponent (@Singleton) [5 types] [Hilt] ⚠️
 │   ├── 📁 Modules (2)
 │   │   ├── AppModule
+│   │   │   ├── MyService provideMyService() (@Singleton)
+│   │   │   └── ApiClient provideApiClient() (@Singleton)
 │   │   └── NetworkModule
+│   │       └── Retrofit provideRetrofit() (@Singleton)
 │   ├── 🔗 Dependencies (1)
 │   │   └── DatabaseComponent
 │   └── 📋 Provided Types (5)
 │       ├── MyService
 │       ├── ApiClient
 │       └── ...
-└── 📦 ActivityComponent
+└── 📦 ActivityComponent [3 types]
     └── ...
 ```
+
+**Legend**:
+- `[@Singleton]` - Component scope
+- `[5 types]` - Number of provided types
+- `[Hilt]` - Hilt component indicator
+- `⚠️` - Component has problems (e.g., missing bindings)
+
+### Interactive Dependency Graph
+
+The dependency graph provides a visual representation of your Dagger dependency structure:
+
+- **Nodes**: Color-coded by type (Components, Modules, Bindings, Types)
+- **Edges**: Show relationships (uses, provides, depends on)
+- **Layout**: Automatic force-directed layout for easy navigation
+- **Interactivity**: Click nodes to jump to code, search and filter for specific items
 
 ---
 
@@ -434,6 +555,23 @@ Visualize your dependency graph:
 1. Click the refresh button in the Dagger Explorer toolbar
 2. Run "Dagger: Generate Stubs" command
 3. Ensure your Components are properly annotated with `@Component` from `dagger.Component`
+4. Check if filters are active (try "Clear Filters" command)
+
+### Issue: Quick Fix not appearing
+
+**Solution**:
+1. Ensure the error is from the Dagger extension (check source in Problems panel)
+2. Make sure the file is saved
+3. Try reloading the window
+4. Check that the extension is enabled in settings
+
+### Issue: Dependency graph is empty or not updating
+
+**Solution**:
+1. Click the refresh button in the graph panel
+2. Run "Dagger: Generate Stubs" to ensure components are scanned
+3. Check that Components have Modules or Dependencies defined
+4. Try closing and reopening the graph panel
 
 ---
 
@@ -468,6 +606,31 @@ ConfigService service;  // ← Hover to see: Provided by AppModule, @Singleton
 @Inject
 ConfigService service;  // ← Ctrl+Click to jump to @Provides method
 ```
+
+### With Quick Fix
+
+When you see a missing binding error:
+
+```java
+@Component(modules = AppModule.class)
+public interface AppComponent {
+    UserService userService();  // ← Error: Missing binding
+}
+```
+
+**Quick Fix options**:
+1. **Create @Provides method** → Adds to AppModule:
+   ```java
+   @Provides
+   UserService provideUserService() {
+       // TODO: Implement provider logic
+       return new UserService();
+   }
+   ```
+
+2. **Create new Module** → Creates UserServiceModule with the binding
+
+3. **Create @Binds method** → Adds abstract @Binds method (if using interface)
 
 ---
 
