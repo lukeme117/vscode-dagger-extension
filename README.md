@@ -150,14 +150,21 @@ When you use `DaggerConfigComponent.create()`, the IDE shows an error because th
 
 ## 🚀 Installation
 
-### Method 1: Install from VSIX Package
+### Method 1: Install from VS Code Marketplace (Recommended)
+
+1. Open VS Code
+2. Go to Extensions view (`Ctrl+Shift+X` or `Cmd+Shift+X` on Mac)
+3. Search for "Google Dagger Stub Generator" or "Dagger Stub Generator"
+4. Click "Install"
+
+### Method 2: Install from VSIX Package
 
 1. Download the latest `.vsix` file from [Releases](https://github.com/your-repo/vscode-dagger-extension/releases)
 2. Open VS Code command palette (`Ctrl+Shift+P` or `Cmd+Shift+P` on Mac)
 3. Run "Extensions: Install from VSIX..."
 4. Select the downloaded `.vsix` file
 
-### Method 2: Install from Source (Development Mode)
+### Method 3: Install from Source (Development Mode)
 
 1. Clone or download this repository
 2. Open a terminal and navigate to the extension directory:
@@ -177,7 +184,7 @@ npm run compile
 
 5. In VS Code, press `F5` to launch the extension development host
 
-### Method 3: Package and Install
+### Method 4: Package and Install
 
 1. Install `vsce` (VS Code Extension Manager):
 ```bash

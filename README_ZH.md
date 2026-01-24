@@ -150,14 +150,21 @@
 
 ## 🚀 安裝方式
 
-### 方法一：從 VSIX 套件安裝
+### 方法一：從 VS Code 擴充功能市集安裝（推薦）
+
+1. 開啟 VS Code
+2. 前往擴充功能檢視（`Ctrl+Shift+X` 或 Mac 上的 `Cmd+Shift+X`）
+3. 搜尋 "Google Dagger Stub Generator" 或 "Dagger Stub Generator"
+4. 點擊「安裝」
+
+### 方法二：從 VSIX 套件安裝
 
 1. 從 [Releases](https://github.com/your-repo/vscode-dagger-extension/releases) 下載最新的 `.vsix` 檔案
 2. 開啟 VS Code 命令面板（`Ctrl+Shift+P` 或 Mac 上的 `Cmd+Shift+P`）
 3. 執行「擴充功能：從 VSIX 安裝...」
 4. 選擇下載的 `.vsix` 檔案
 
-### 方法二：從原始碼安裝（開發模式）
+### 方法三：從原始碼安裝（開發模式）
 
 1. 複製或下載此儲存庫
 2. 開啟終端機，進入擴充功能目錄：
@@ -177,7 +184,7 @@ npm run compile
 
 5. 在 VS Code 中按 `F5` 啟動擴充功能開發主機
 
-### 方法三：打包並安裝
+### 方法四：打包並安裝
 
 1. 安裝 `vsce`（VS Code 擴充功能打包工具）：
 ```bash

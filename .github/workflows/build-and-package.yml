@@ -87,3 +87,27 @@ jobs:
         make_latest: true
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    
+    # 可選：如果提供了 VSCE_PAT，自動發布到 VS Code Marketplace（僅在 tag 推送時）
+    - name: Publish to VS Code Marketplace (optional)
+      if: |
+        github.event_name == 'push' &&
+        startsWith(github.ref, 'refs/tags/v') &&
+        secrets.VSCE_PAT != ''
+      run: |
+        echo "Publishing to VS Code Marketplace..."
+        vsce publish -p ${{ secrets.VSCE_PAT }}
+      continue-on-error: true
+      env:
+        VSCE_PAT: ${{ secrets.VSCE_PAT }}
+    
+    # 可選：如果提供了 VSCE_PAT，自動發布到 VS Code Marketplace
+    - name: Publish to VS Code Marketplace (optional)
+      if: |
+        (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) &&
+        secrets.VSCE_PAT != ''
+      run: |
+        vsce publish -p ${{ secrets.VSCE_PAT }}
+      continue-on-error: true
+      env:
+        VSCE_PAT: ${{ secrets.VSCE_PAT }}
