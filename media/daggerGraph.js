@@ -1,195 +1,197 @@
 (() => {
     const vscode = acquireVsCodeApi();
-    const graphStrings = window.graphStrings || {};
+    const strings = window.graphStrings || {};
+
+    // Initialize Mermaid
+    if (typeof mermaid !== 'undefined') {
+        mermaid.initialize({
+            startOnLoad: false,
+            theme: 'base',
+            themeVariables: {
+                darkMode: true,
+                background: '#1e1e1e',
+                mainBkg: '#1e1e1e',
+                lineColor: '#999',
+                textColor: '#fff'
+            },
+            securityLevel: 'loose',
+            flowchart: {
+                useMaxWidth: false,
+                htmlLabels: true
+            }
+        });
+    }
 
     const searchInput = document.getElementById('searchInput');
     const refreshButton = document.getElementById('refreshButton');
+    const exportButton = document.getElementById('exportButton');
     const filterComponents = document.getElementById('filterComponents');
     const filterModules = document.getElementById('filterModules');
     const filterBindings = document.getElementById('filterBindings');
-    const filterTypes = document.getElementById('filterTypes');
-    const graphSvg = document.getElementById('graphSvg');
-    const graphGroup = document.getElementById('graphGroup');
+    const filterPrimitives = document.getElementById('filterPrimitives');
+    const layoutButton = document.getElementById('layoutButton');
+    const graphContainer = document.getElementById('graphContainer');
     const emptyState = document.getElementById('emptyState');
 
-    let graphData = { nodes: [], edges: [] };
-    let scale = 1;
-    let translateX = 0;
-    let translateY = 0;
-    let isPanning = false;
-    let panStart = { x: 0, y: 0 };
+    let currentMermaidDef = '';
+    let zoomLevel = 1.0;
+    let nodeMap = {};
+    let currentLayout = 'TD';
 
-    const typeOrder = ['component', 'module', 'binding', 'type'];
-    const typeX = {
-        component: 0,
-        module: 1,
-        binding: 2,
-        type: 3
+    function sendRefreshRequest() {
+        const options = {
+            layout: currentLayout,
+            showComponents: filterComponents ? filterComponents.checked : true,
+            showModules: filterModules ? filterModules.checked : true,
+            showBindings: filterBindings ? filterBindings.checked : true,
+            filterPrimitives: filterPrimitives ? filterPrimitives.checked : false,
+            // showMissing: true // Default
+        };
+        vscode.postMessage({ type: 'requestRefresh', options });
+        if (graphContainer) graphContainer.innerHTML = '<div style="padding: 20px; color: #ccc;">Loading...</div>';
+    }
+
+    [filterComponents, filterModules, filterBindings, filterPrimitives].forEach(el => {
+        if (el) el.addEventListener('change', sendRefreshRequest);
+    });
+
+    if (layoutButton) {
+        layoutButton.addEventListener('click', () => {
+            currentLayout = currentLayout === 'TD' ? 'LR' : 'TD';
+            if (strings) {
+                layoutButton.textContent = currentLayout === 'TD'
+                    ? strings.layoutVertical
+                    : strings.layoutHorizontal;
+            }
+            sendRefreshRequest();
+        });
+    }
+
+    // Zoom Logic : Ctrl + Scroll
+    if (graphContainer) {
+        graphContainer.addEventListener('wheel', (e) => {
+            if (e.ctrlKey) {
+                e.preventDefault();
+                const delta = e.deltaY < 0 ? 0.1 : -0.1;
+                zoomLevel = Math.max(0.1, Math.min(5.0, zoomLevel + delta));
+                applyZoom();
+            }
+        });
+    }
+
+    function applyZoom() {
+        const svg = graphContainer.querySelector('svg');
+        if (svg) {
+            svg.style.transform = `scale(${zoomLevel})`;
+            svg.style.transformOrigin = '0 0';
+        }
+    }
+
+    window.onNodeClick = (nodeId) => {
+        const nodeData = nodeMap[nodeId];
+        if (nodeData && nodeData.location) {
+            vscode.postMessage({
+                type: 'openLocation',
+                filePath: nodeData.location,
+                line: nodeData.line || 0
+            });
+        }
     };
-
-    searchInput.addEventListener('input', () => render());
-    refreshButton.addEventListener('click', () => {
-        vscode.postMessage({ type: 'requestRefresh' });
-    });
-
-    [filterComponents, filterModules, filterBindings, filterTypes].forEach(cb => {
-        cb.addEventListener('change', () => render());
-    });
 
     window.addEventListener('message', event => {
         const message = event.data;
-        if (message?.type === 'graphData') {
-            graphData = message.data || { nodes: [], edges: [] };
-            render();
+        if (message?.type === 'updateContent') {
+            currentMermaidDef = message.content;
+            nodeMap = message.nodeMap || {};
+            render(currentMermaidDef);
+        }
+        if (message?.type === 'requestPng') {
+            generateAndSendPng();
         }
     });
 
-    graphSvg.addEventListener('wheel', event => {
-        event.preventDefault();
-        const delta = event.deltaY < 0 ? 1.1 : 0.9;
-        scale = Math.min(2.5, Math.max(0.3, scale * delta));
-        applyTransform();
-    });
+    if (refreshButton) {
+        refreshButton.addEventListener('click', () => {
+            sendRefreshRequest();
+            if (graphContainer) graphContainer.innerHTML = '<div style="padding: 20px; color: #ccc;">Loading...</div>';
+        });
+    }
 
-    graphSvg.addEventListener('mousedown', event => {
-        isPanning = true;
-        panStart = { x: event.clientX - translateX, y: event.clientY - translateY };
-    });
+    if (exportButton) {
+        exportButton.addEventListener('click', () => {
+            if (currentMermaidDef) {
+                vscode.postMessage({ type: 'onClickExport', content: currentMermaidDef });
+            }
+        });
+    }
 
-    graphSvg.addEventListener('mousemove', event => {
-        if (!isPanning) {
+    async function render(def) {
+        if (!def) {
+            if (graphContainer) graphContainer.innerHTML = '';
+            if (emptyState) emptyState.style.display = 'flex';
             return;
         }
-        translateX = event.clientX - panStart.x;
-        translateY = event.clientY - panStart.y;
-        applyTransform();
-    });
+        if (emptyState) emptyState.style.display = 'none';
 
-    graphSvg.addEventListener('mouseup', () => {
-        isPanning = false;
-    });
+        try {
+            if (graphContainer) {
+                graphContainer.innerHTML = '';
+                const id = 'mermaid-graph-' + Date.now();
+                const { svg } = await mermaid.render(id, def);
+                graphContainer.innerHTML = svg;
 
-    graphSvg.addEventListener('mouseleave', () => {
-        isPanning = false;
-    });
-
-    function applyTransform() {
-        graphGroup.setAttribute('transform', `translate(${translateX}, ${translateY}) scale(${scale})`);
-    }
-
-    function render() {
-        const nodes = graphData.nodes || [];
-        const edges = graphData.edges || [];
-
-        const enabledTypes = new Set();
-        if (filterComponents.checked) enabledTypes.add('component');
-        if (filterModules.checked) enabledTypes.add('module');
-        if (filterBindings.checked) enabledTypes.add('binding');
-        if (filterTypes.checked) enabledTypes.add('type');
-
-        const query = (searchInput.value || '').toLowerCase();
-
-        const filteredNodes = nodes.filter(node => enabledTypes.has(node.type));
-        const nodeMap = new Map();
-
-        if (filteredNodes.length === 0) {
-            graphGroup.innerHTML = '';
-            emptyState.style.display = 'flex';
-            return;
+                const svgElem = graphContainer.querySelector('svg');
+                if (svgElem) {
+                    svgElem.style.maxWidth = 'none';
+                    svgElem.style.height = 'auto';
+                    applyZoom();
+                }
+            }
+        } catch (e) {
+            console.error('Mermaid render error:', e);
+            if (graphContainer) graphContainer.innerHTML = `<div style="color:red">Failed to render graph.<br>${e.message}</div><pre>${def}</pre>`;
         }
-        emptyState.style.display = 'none';
-
-        const grouped = {};
-        filteredNodes.forEach(node => {
-            if (!grouped[node.type]) {
-                grouped[node.type] = [];
-            }
-            grouped[node.type].push(node);
-        });
-
-        const positions = new Map();
-        const columnWidth = 280;
-        const rowHeight = 36;
-
-        typeOrder.forEach(type => {
-            const group = (grouped[type] || []).sort((a, b) => a.label.localeCompare(b.label));
-            group.forEach((node, index) => {
-                const x = typeX[type] * columnWidth;
-                const y = index * rowHeight;
-                positions.set(node.id, { x, y });
-                nodeMap.set(node.id, node);
-            });
-        });
-
-        graphGroup.innerHTML = '';
-
-        edges.forEach(edge => {
-            const fromPos = positions.get(edge.from);
-            const toPos = positions.get(edge.to);
-            if (!fromPos || !toPos) {
-                return;
-            }
-            const line = createSvgElement('line');
-            line.setAttribute('x1', fromPos.x + 200);
-            line.setAttribute('y1', fromPos.y + 16);
-            line.setAttribute('x2', toPos.x);
-            line.setAttribute('y2', toPos.y + 16);
-            line.setAttribute('class', 'edge');
-            line.setAttribute('marker-end', 'url(#arrow)');
-            graphGroup.appendChild(line);
-        });
-
-        filteredNodes.forEach(node => {
-            const pos = positions.get(node.id);
-            if (!pos) {
-                return;
-            }
-
-            const group = createSvgElement('g');
-            group.setAttribute('class', 'node');
-            group.setAttribute('transform', `translate(${pos.x}, ${pos.y})`);
-
-            const rect = createSvgElement('rect');
-            rect.setAttribute('width', '200');
-            rect.setAttribute('height', '28');
-            rect.setAttribute('rx', '4');
-            rect.setAttribute('ry', '4');
-
-            const text = createSvgElement('text');
-            text.setAttribute('x', '8');
-            text.setAttribute('y', '18');
-            text.textContent = node.label;
-
-            if (query) {
-                const match = node.label.toLowerCase().includes(query);
-                if (match) {
-                    group.classList.add('highlight');
-                } else {
-                    group.classList.add('dim');
-                }
-            }
-
-            group.appendChild(rect);
-            group.appendChild(text);
-
-            group.addEventListener('click', event => {
-                event.stopPropagation();
-                if (node.location) {
-                    vscode.postMessage({
-                        type: 'openLocation',
-                        filePath: node.location,
-                        line: typeof node.line === 'number' ? node.line : 0
-                    });
-                }
-            });
-
-            graphGroup.appendChild(group);
-        });
-
-        applyTransform();
     }
 
-    function createSvgElement(tag) {
-        return document.createElementNS('http://www.w3.org/2000/svg', tag);
+    function generateAndSendPng() {
+        const svgElement = graphContainer.querySelector('svg');
+        if (!svgElement) return;
+
+        const clone = svgElement.cloneNode(true);
+        clone.style.transform = 'none';
+
+        const box = svgElement.getBoundingClientRect();
+        let width = box.width;
+        let height = box.height;
+        const viewBox = svgElement.getAttribute('viewBox');
+        if (viewBox) {
+            const parts = viewBox.split(/\s+|,/);
+            if (parts.length === 4) {
+                width = parseFloat(parts[2]);
+                height = parseFloat(parts[3]);
+            }
+        }
+
+        clone.setAttribute('width', width);
+        clone.setAttribute('height', height);
+        const svgData = new XMLSerializer().serializeToString(clone);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width * 2;
+        canvas.height = height * 2;
+        const ctx = canvas.getContext('2d');
+        ctx.scale(2, 2);
+
+        const img = new Image();
+        img.onload = () => {
+            ctx.fillStyle = '#1e1e1e';
+            ctx.fillRect(0, 0, width, height);
+            ctx.drawImage(img, 0, 0, width, height);
+            const pngData = canvas.toDataURL('image/png');
+            vscode.postMessage({ type: 'onPngData', data: pngData });
+        };
+        img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgData)));
     }
+
+    vscode.postMessage({ type: 'webviewReady' });
 })();

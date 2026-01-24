@@ -17,6 +17,7 @@ export interface ComponentInfo {
     factoryMethod?: MethodInfo; // Factory 的 create 方法資訊（如果有）
     isSubcomponent?: boolean; // 是否為 Subcomponent
     parentComponent?: string; // 父 Component 名稱（如果是 Subcomponent）
+    scope?: string;         // Component 的 Scope (例如: Singleton)
 }
 
 /**
@@ -219,6 +220,21 @@ export class DaggerComponentScanner {
         const hasFactory = /@Component\.Factory/.test(content) ||
             /interface\s+\w*\s*Factory/.test(content);
 
+        // 提取 Component Scope
+        let scope: string | undefined;
+        // 匹配 @Singleton 或 @...Scope
+        // 注意：要小心避免匹配到方法上的註解，這裡應該主要檢查類別層級的註解
+        // 但因為 content 是整個檔案內容，我們需要限制範圍
+        // 簡單做法：在介面定義之前的內容中尋找 Scope
+        const interfaceIndex = content.indexOf(`interface ${interfaceName}`);
+        if (interfaceIndex > 0) {
+            const beforeInterface = content.substring(0, interfaceIndex);
+            const scopeMatch = beforeInterface.match(/@(\w+Scope|Singleton)/);
+            if (scopeMatch) {
+                scope = scopeMatch[1];
+            }
+        }
+
         // 提取 Factory 的 create 方法（如果有）
         let factoryMethod: MethodInfo | undefined;
         if (hasFactory) {
@@ -227,9 +243,9 @@ export class DaggerComponentScanner {
 
         // 提取方法（支援跨行和參數）
         const methods: MethodInfo[] = [];
-        // 改進的正則表達式：支援跨行、參數、Annotation
+        // 改進的正則表達式：支援跨行、參數、Annotation、以及嵌套泛型 (最多兩層)
         // 使用 [\s\S] 來匹配包括換行符在內的所有字符
-        const methodRegex = /(\w+(?:\s*<[^>]+>)?(?:\s*\[\])?)\s+(\w+)\s*\(([\s\S]*?)\)\s*;/g;
+        const methodRegex = /(\w+(?:\s*<(?:[^<>]+|<[^<>]*>)*>)?(?:\s*\[\])?)\s+(\w+)\s*\(([\s\S]*?)\)\s*;/g;
         let methodMatch;
         while ((methodMatch = methodRegex.exec(content)) !== null) {
             const returnType = methodMatch[1].trim();
@@ -258,7 +274,8 @@ export class DaggerComponentScanner {
             hasFactory,
             factoryMethod,
             isSubcomponent: isSubcomponent,
-            parentComponent: parentComponent
+            parentComponent: parentComponent,
+            scope: scope
         });
 
         return components;
@@ -314,9 +331,9 @@ export class DaggerComponentScanner {
         // 在 Factory 介面內尋找 create 方法
         const factoryContent = content.substring(interfaceStart, interfaceEnd);
 
-        // 尋找 create 方法（支援跨行、參數、註解）
+        // 尋找 create 方法（支援跨行、參數、註解、嵌套泛型）
         // 匹配模式：可選的註解 + 返回類型 + create + (參數)
-        const createMethodRegex = /(?:@[\w.]+(?:\s*\([^)]*\))?\s+)*(\w+(?:\s*<[^>]+>)?(?:\s*\[\])?)\s+create\s*\(([\s\S]*?)\)\s*;/;
+        const createMethodRegex = /(?:@[\w.]+(?:\s*\([^)]*\))?\s+)*(\w+(?:\s*<(?:[^<>]+|<[^<>]*>)*>)?(?:\s*\[\])?)\s+create\s*\(([\s\S]*?)\)\s*;/;
         const createMatch = createMethodRegex.exec(factoryContent);
 
         if (createMatch) {

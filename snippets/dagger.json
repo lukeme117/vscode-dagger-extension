@@ -1,0 +1,118 @@
+{
+    "Dagger Module": {
+        "prefix": "dagger-module",
+        "body": [
+            "package ${1:com.example.di};",
+            "",
+            "import dagger.Module;",
+            "import dagger.Provides;",
+            "import javax.inject.Singleton;",
+            "",
+            "/**",
+            " * Dagger Module",
+            " * A collection of provider methods that tell Dagger how to create dependencies.",
+            " * 用於提供依賴的工廠方法集合。 @Module 告訴 Dagger 這是一個提供依賴的類別。",
+            " */",
+            "@Module",
+            "public class ${2:NetworkModule} {",
+            "",
+            "    /**",
+            "     * @Provides tells Dagger how to create an instance of this type.",
+            "     * @Singleton ensures a single instance is created within the Component's lifecycle.",
+            "     * @Provides 告訴 Dagger 如何建立這個類型的實例。",
+            "     * @Singleton 表示這個實例在整個 Component 生命周期中只會被建立一次（單例）。",
+            "     */",
+            "    @Provides",
+            "    @Singleton",
+            "    public ${3:OkHttpClient} provide${3}(${4:Dependency dep}) {",
+            "        return new ${3}(${5});",
+            "    }",
+            "}"
+        ],
+        "description": "Create a Dagger Module with bilingual comments"
+    },
+    "Dagger Component": {
+        "prefix": "dagger-component",
+        "body": [
+            "package ${1:com.example.di};",
+            "",
+            "import dagger.Component;",
+            "import javax.inject.Singleton;",
+            "",
+            "/**",
+            " * Dagger Component",
+            " * The bridge between Modules (Providers) and dependency consumers.",
+            " * 依賴注入的橋樑，連接 Module (提供者) 和依賴需求者。",
+            " * @Singleton ensures Singleton bindings are unique within this Component scope.",
+            " * @Singleton 確保此 Component 範圍內的 Singleton 綁定是唯一的。",
+            " */",
+            "@Singleton",
+            "@Component(modules = { ${2:NetworkModule}.class })",
+            "public interface ${3:AppComponent} {",
+            "",
+            "    // Expose dependency to subcomponents or other consumers",
+            "    // 顯式暴露依賴給子 Component 或其他依賴者",
+            "    ${4:OkHttpClient} get${4}();",
+            "",
+            "    // Injection method: injects dependencies into the target class",
+            "    // 注入方法：將依賴注入到目標類別",
+            "    void inject(${5:MainActivity} activity);",
+            "}"
+        ],
+        "description": "Create a Dagger Component with bilingual comments"
+    },
+    "Dagger Subcomponent": {
+        "prefix": "dagger-subcomponent",
+        "body": [
+            "package ${1:com.example.di};",
+            "",
+            "import dagger.Subcomponent;",
+            "",
+            "/**",
+            " * Dagger Subcomponent",
+            " * Inherits all bindings from parent Component and can have its own Scope and Modules.",
+            " * 子組件繼承父組件的所有綁定，並可以有自己的 Scope 和 Module。",
+            " */",
+            "@Subcomponent",
+            "public interface ${2:UserComponent} {",
+            "",
+            "    /**",
+            "     * Subcomponent Builder",
+            "     * Used to create this Subcomponent within the parent Component.",
+            "     * 用於在父組件中建立此 Subcomponent。",
+            "     */",
+            "    @Subcomponent.Builder",
+            "    interface Builder {",
+            "        ${2} build();",
+            "    }",
+            "}"
+        ],
+        "description": "Create a Dagger Subcomponent"
+    },
+    "Dagger Provides Method": {
+        "prefix": "dagger-provides",
+        "body": [
+            "    @Provides",
+            "    @Singleton",
+            "    public ${1:ReturnType} provide${1}() {",
+            "        return new ${1}();",
+            "    }"
+        ],
+        "description": "Create a simple @Provides method"
+    },
+    "Dagger Binds Method": {
+        "prefix": "dagger-binds",
+        "body": [
+            "    /**",
+            "     * @Binds",
+            "     * More efficient than @Provides, used to bind an interface to an implementation.",
+            "     * 比起 @Provides 更高效，用於將介面綁定到具體實作。",
+            "     * Method must be abstract.",
+            "     * 方法必須是抽象的 (abstract)。",
+            "     */",
+            "    @Binds",
+            "    abstract ${1:MyInterface} bind${1}(${2:MyImplementation} impl);"
+        ],
+        "description": "Create a @Binds method"
+    }
+}

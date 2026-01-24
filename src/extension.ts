@@ -325,7 +325,7 @@ export function activate(context: vscode.ExtensionContext) {
         // 註冊新的功能提供者
         const completionProvider = new DaggerCompletionProvider(scanner);
         const definitionProvider = new DaggerDefinitionProvider(scanner);
-        const codeLensProvider = new DaggerCodeLensProvider(scanner);
+        const codeLensProvider = new DaggerCodeLensProvider(scanner, bindingAnalyzer);
         const diagnosticsProvider = new DaggerDiagnosticsProvider(workspaceRoot);
 
         // 新增的提供者
@@ -333,7 +333,7 @@ export function activate(context: vscode.ExtensionContext) {
         const injectDefinitionProvider = new DaggerInjectDefinitionProvider(bindingAnalyzer);
         const hiltSupport = new HiltSupport(workspaceRoot);
         treeViewProvider = new DaggerTreeViewProvider(scanner, bindingAnalyzer, moduleResolver, hiltSupport);
-        graphPanel = new DaggerGraphPanel(context, graphBuilder);
+        graphPanel = new DaggerGraphPanel(context, treeViewProvider, graphBuilder);
         const boilerplateGenerator = new BoilerplateGenerator(workspaceRoot);
 
         // 高级诊断和 CodeAction 提供者
@@ -649,6 +649,37 @@ ${providesMethod}
         );
         context.subscriptions.push(createModuleWithBindingCommand);
 
+        const showUsagesCommand = vscode.commands.registerCommand(
+            'daggerStubGenerator.showUsages',
+            async (type: string, usages: Array<{ filePath: string, line: number, consumerName: string }>) => {
+                if (!usages || usages.length === 0) {
+                    vscode.window.showInformationMessage(`No usages found for ${type}`);
+                    return;
+                }
+
+                const items = usages.map(u => ({
+                    label: u.consumerName,
+                    description: `${path.basename(u.filePath)}:${u.line + 1}`,
+                    detail: u.filePath,
+                    usage: u
+                }));
+
+                const selected = await vscode.window.showQuickPick(items, {
+                    placeHolder: `Usages of ${type}`
+                });
+
+                if (selected) {
+                    const u = selected.usage;
+                    const doc = await vscode.workspace.openTextDocument(u.filePath);
+                    const editor = await vscode.window.showTextDocument(doc);
+                    const pos = new vscode.Position(u.line, 0);
+                    editor.selection = new vscode.Selection(pos, pos);
+                    editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
+                }
+            }
+        );
+        context.subscriptions.push(showUsagesCommand);
+
         const createModuleCommand = vscode.commands.registerCommand(
             'daggerStubGenerator.createModule',
             async (uri?: vscode.Uri) => {
@@ -797,6 +828,40 @@ ${providesMethod}
                 await reloadProject();
             }
         });
+
+        // 設置去抖動的診斷分析
+        const debounce = (func: Function, wait: number) => {
+            let timeout: NodeJS.Timeout;
+            return function executedFunction(...args: any[]) {
+                const later = () => {
+                    clearTimeout(timeout);
+                    func(...args);
+                };
+                clearTimeout(timeout);
+                timeout = setTimeout(later, wait);
+            };
+        };
+
+        const triggerDiagnostics = debounce(async () => {
+            await advancedDiagnosticsProvider.analyze();
+        }, 1000);
+
+        // 監聽文件變更以觸發高級診斷
+        const changeDocumentDisposable = vscode.workspace.onDidChangeTextDocument(event => {
+            if (event.document.languageId === 'java') {
+                triggerDiagnostics();
+            }
+        });
+
+        // 監聽文件保存
+        const saveDocumentDisposable = vscode.workspace.onDidSaveTextDocument(document => {
+            if (document.languageId === 'java') {
+                triggerDiagnostics();
+            }
+        });
+
+        // 初始分析
+        triggerDiagnostics();
 
         // 啟動時自動生成一次
         if (config.get<boolean>('autoGenerate', true)) {

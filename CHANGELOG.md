@@ -1,140 +1,197 @@
-# 更新日誌
+# Changelog
+
+## [2.4.5] - 2026-01-24
+
+### ✨ New Features
+
+- **Code Snippets**: 
+  - Added comprehensive Dagger code snippets with bilingual (English/Chinese) comments
+  - Snippets include: Module, Component, Subcomponent, @Provides method, @Binds method
+  - Quick templates with educational inline comments explaining Dagger concepts
+  - Auto-completion with `dagger-` prefix
+
+- **Enhanced Dependency Graph (Mermaid Integration)**:
+  - Migrated to Mermaid.js for better graph visualization
+  - Support for multiple layout directions (Top-Down, Left-Right, etc.)
+  - Export graph as Markdown or PNG image
+  - Better performance and rendering quality
+  - Improved dark theme integration
+
+- **Advanced Filtering Options**:
+  - Filter primitive types in dependency graph
+  - Multiple layout options for better visualization
+  - Enhanced search and filter capabilities
+
+### 🔧 Improvements
+
+- **Graph Visualization**:
+  - Improved node styling with better color coding
+  - Enhanced edge labels and relationships
+  - Better handling of complex dependency chains
+  - Smoother pan and zoom interactions
+
+- **UI/UX Enhancements**:
+  - Added toolbar controls for graph layout switching
+  - Export functionality for documentation purposes
+  - Improved empty state messages
+  - Better responsive design for webview panels
+
+### 🐛 Bug Fixes
+
+- Fixed graph rendering issues with circular dependencies
+- Improved component detection accuracy
+- Fixed code snippets activation
+- Enhanced error handling in graph generation
+
+---
 
 ## [2.4.0] - 2026-01-24
 
-### ✨ 新功能
+### ✨ New Features
 
-- **進階錯誤診斷與快速修復**：
-  - 檢測重複綁定、作用域不相容、循環依賴、缺失綁定等錯誤
-  - 提供 Quick Fix 功能：一鍵創建缺失的 @Provides/@Binds 方法或新 Module
-  - 支援 Subcomponent Builder 檢測與快速修復（自動將 Subcomponent 添加到 Module）
-  - 支援 @BindsInstance 檢測，避免誤報
+- **Advanced Error Diagnosis & Quick Fixes**:
+  - Detect duplicate bindings, scope incompatibilities, circular dependencies, missing bindings
+  - Provide Quick Fix actions: one-click creation of missing @Provides/@Binds methods or new Modules
+  - Support Subcomponent Builder detection and quick fixes (auto-add Subcomponent to Module)
+  - Support @BindsInstance detection to avoid false positives
 
-- **互動式依賴關係圖**：
-  - 在編輯器區域開啟可縮放的依賴關係圖（Webview Panel）
-  - 支援搜尋、過濾節點（Components、Modules、Bindings、Types）
-  - 點擊節點可直接跳轉到對應的類別定義
-  - 顯示完整的依賴關係鏈
+- **Interactive Dependency Graph**:
+  - Open zoomable dependency graph in editor area (Webview Panel)
+  - Support search and filter nodes (Components, Modules, Bindings, Types)
+  - Click nodes to jump directly to corresponding class definitions
+  - Display complete dependency chains
 
-- **增強的 TreeView 功能**：
-  - 搜尋與篩選功能（按模組、類型、作用域）
-  - 顯示節點的提供型別數量和作用域
-  - 標示 Hilt 元件和問題節點（例如缺失綁定）
-  - Module 綁定顯示方法名稱
-  - 下拉式選單整合篩選和刷新選項
+- **Enhanced TreeView Features**:
+  - Search and filter functionality (by module, type, scope)
+  - Display node's provided type count and scope
+  - Indicate Hilt components and problem nodes (e.g., missing bindings)
+  - Show method names in Module bindings
+  - Dropdown menus consolidate filter and refresh options
 
-### 🔧 改進
+### 🔧 Improvements
 
-- **診斷準確性提升**：
-  - 忽略 void 返回類型（Members Injection 方法）
-  - 忽略 Subcomponent Factory 方法
-  - 忽略 Builder/Factory（Component 自身的一部分）
-  - 不從 Component 方法參數中提取依賴（參數由調用者提供）
-  - Multibinding（IntoSet, IntoMap）允許多個綁定
-  - 掃描 stub 目錄以避免誤報
+- **Diagnostic Accuracy Enhancement**:
+  - Ignore void return types (Members Injection methods)
+  - Ignore Subcomponent Factory methods
+  - Ignore Builder/Factory (Component's own parts)
+  - Don't extract dependencies from Component method parameters (provided by caller)
+  - Multibinding (IntoSet, IntoMap) allows multiple bindings
+  - Scan stub directory to avoid false positives
 
-- **UI/UX 改進**：
-  - 將多個按鈕整合為下拉式選單，節省版面空間
-  - 改進 TreeView 節點顯示，包含更多有用資訊
+- **UI/UX Improvements**:
+  - Consolidate multiple buttons into dropdown menus to save space
+  - Improve TreeView node display with more useful information
 
-### 🐛 修復
+### 🐛 Bug Fixes
 
-- 修復 TreeView 中點擊 Modules 和 Provided Types 無法展開的問題
-- 修復 Module 綁定不顯示方法名稱的問題
-- 修復診斷對 stub 目錄的誤報問題
+- Fixed TreeView issue where clicking Modules and Provided Types couldn't expand
+- Fixed Module bindings not showing method names
+- Fixed diagnostics false positives for stub directory
+
+---
 
 ## [2.3.0] - 2026-01-22
 
-### 🐛 重要修復
+### 🐛 Important Fixes
 
-- **修復 Component 方法參數遺失問題**：現在正確捕捉和生成方法參數，支援 Member Injection
-- **修復 settings.json 解析風險**：使用 VS Code Configuration API 取代直接 JSON 解析，支援 JSONC 格式
-- **改進 Regex 解析**：支援跨行方法宣告和參數中的 Annotation
+- **Fixed Component method parameter loss**: Now correctly captures and generates method parameters, supports Member Injection
+- **Fixed settings.json parsing risk**: Use VS Code Configuration API instead of direct JSON parsing, supports JSONC format
+- **Improved Regex parsing**: Support multi-line method declarations and annotations in parameters
 
-### ✨ 新功能
+### ✨ New Features
 
-- **支援 @Component.Factory**：自動檢測並生成 Factory 方法
-- **支援 dependencies 屬性**：解析並生成 Component 依賴的 setter 方法
-- **存根檔案清理機制**：自動清理不再對應任何 Component 的舊存根檔案
-- **改進 create() 方法邏輯**：根據是否有 Factory 標記為 @Deprecated
+- **Support @Component.Factory**: Auto-detect and generate Factory methods
+- **Support dependencies attribute**: Parse and generate setter methods for Component dependencies
+- **Stub file cleanup mechanism**: Auto-cleanup old stub files that no longer correspond to any Component
+- **Improved create() method logic**: Mark as @Deprecated based on whether Factory exists
 
-### 🔧 改進
+### 🔧 Improvements
 
-- 改進方法參數解析，支援 Annotation 和複雜類型
-- 改進 Builder 生成，包含 dependencies 支援
-- 自動清理孤兒存根檔案，保持專案整潔
+- Improved method parameter parsing, support annotations and complex types
+- Improved Builder generation with dependencies support
+- Auto-cleanup orphaned stub files to keep project clean
+
+---
 
 ## [2.2.0] - 2026-01-22
 
-### 🔧 重要改進
+### 🔧 Important Improvements
 
-- **存根類別實現 Component interface**：存根類別現在實現對應的 Component interface，讓 IDE 能夠正確識別關聯
-- **自動配置 Java 源碼路徑**：自動將存根目錄添加到 VS Code 的 Java 源碼路徑配置中
-- **改進存根類別結構**：存根類別包含 Component 介面的所有方法實作，提供更好的 IDE 支援
-- **錯誤處理改進**：添加更完善的錯誤處理，追蹤生成失敗的 Component
+- **Stub classes implement Component interface**: Stub classes now implement corresponding Component interface, allowing IDE to correctly recognize associations
+- **Auto-configure Java source path**: Automatically add stub directory to VS Code's Java source path configuration
+- **Improved stub class structure**: Stub classes include all Component interface method implementations, providing better IDE support
+- **Improved error handling**: Added more comprehensive error handling, tracking Components that failed to generate
 
-### 🐛 修復
+### 🐛 Bug Fixes
 
-- 修復存根類別與原始 Component 無法建立關聯的問題
-- 修復部分 Component 存根類別缺失的問題
-- 改進存根生成流程，確保所有 Component 都有對應的存根
+- Fixed issue where stub classes couldn't establish associations with original Components
+- Fixed issue where some Component stub classes were missing
+- Improved stub generation process to ensure all Components have corresponding stubs
+
+---
 
 ## [2.1.0] - 2026-01-22
 
-### ✨ 新功能
+### ✨ New Features
 
-- **專案重新載入功能**：當工作區重新載入時，自動強制重新掃描並生成所有存根類別
-- **存根驗證功能**：在編譯時自動檢查存根類別是否存在，缺失時顯示警告
-- **Component 註冊表**：建立 Component 與存根類別的關聯映射，追蹤所有生成的存根
-- **自動驗證機制**：檔案儲存時自動驗證存根類別是否存在
+- **Project reload functionality**: Auto-force rescan and regenerate all stub classes when workspace reloads
+- **Stub validation functionality**: Auto-check stub class existence during compilation, display warnings if missing
+- **Component registry**: Establish association mapping between Components and stub classes, track all generated stubs
+- **Auto-validation mechanism**: Auto-validate stub class existence on file save
 
-### 🔧 改進
+### 🔧 Improvements
 
-- 改進檔案變更監聽，自動更新 Component 映射
-- 添加配置變更監聽，配置變更時自動重新載入
-- 優化存根生成流程，支援強制重新生成模式
+- Improved file change monitoring, auto-update Component mapping
+- Added configuration change monitoring, auto-reload on configuration changes
+- Optimized stub generation process, support force regeneration mode
+
+---
 
 ## [2.0.0] - 2026-01-22
 
-### ✨ 新功能
+### ✨ New Features
 
-- **自動補完 DaggerXxxComponent**：當使用者輸入 "Dagger" 時，自動提供所有 Dagger Component 的補完建議
-- **Go to Definition**：在 `DaggerXxxComponent` 上按 F12 可跳轉到對應的 `@Component` interface
-- **CodeLens 支援**：在 `@Component` 註解上方顯示「Generated: DaggerXxxComponent」，點擊可跳轉到生成的存根類別
-- **Diagnostics 支援**：將 Google Dagger 編譯錯誤轉換為更友好的 VS Code 診斷訊息
-- **Binding 分析器**：支援分析 `@Provides`、`@Binds`、`@Inject constructor`，列出 Component 能提供的 binding
+- **Auto-complete DaggerXxxComponent**: When user types "Dagger", auto-provide completion suggestions for all Dagger Components
+- **Go to Definition**: Press F12 on `DaggerXxxComponent` to jump to corresponding `@Component` interface
+- **CodeLens support**: Display "Generated: DaggerXxxComponent" above `@Component` annotation, click to jump to generated stub class
+- **Diagnostics support**: Convert Google Dagger compilation errors to more friendly VS Code diagnostic messages
+- **Binding analyzer**: Support analyzing `@Provides`, `@Binds`, `@Inject constructor`, list bindings that Component can provide
 
-### 🔧 改進
+### 🔧 Improvements
 
-- 改進檔案監聽機制，自動刷新補完和定義提供者
-- 優化 Component 掃描性能
+- Improved file monitoring mechanism, auto-refresh completion and definition providers
+- Optimized Component scanning performance
+
+---
 
 ## [1.1.0] - 2026-01-22
 
-### 🔒 安全性改進
+### 🔒 Security Improvements
 
-- **重要**：改進 Component 掃描邏輯，現在會檢查 `import` 語句來確認是否為 Google Dagger Component
-- 避免與其他框架（如 Spring Boot）的 `@Component` 註解衝突
-- 支援多種 import 格式：
+- **Important**: Improved Component scanning logic, now checks `import` statements to confirm whether it's a Google Dagger Component
+- Avoid conflicts with other frameworks' (e.g., Spring Boot) `@Component` annotations
+- Support multiple import formats:
   - `import dagger.Component;`
   - `import dagger.*;`
-  - `@dagger.Component` (完全限定名稱)
-- 明確排除 Spring Boot 的 `@Component` 註解
+  - `@dagger.Component` (fully qualified name)
+- Explicitly exclude Spring Boot's `@Component` annotation
 
-### 🐛 修復
+### 🐛 Bug Fixes
 
-- 修復了可能誤判 Spring Boot Component 為 Google Dagger Component 的問題
+- Fixed issue where Spring Boot Components might be mistakenly identified as Google Dagger Components
 
-### 📝 文件
+### 📝 Documentation
 
-- 更新 README.md，說明安全檢查機制
+- Updated README.md to explain security check mechanism
+
+---
 
 ## [1.0.0] - 2026-01-22
 
-### ✨ 初始版本
+### ✨ Initial Release
 
-- 自動掃描 Google Dagger Component
-- 自動生成存根類別
-- 檔案監聽與自動更新
-- VSCode 擴充功能支援
-- 獨立腳本支援
+- Auto-scan Google Dagger Components
+- Auto-generate stub classes
+- File monitoring and auto-update
+- VS Code extension support
+- Standalone script support

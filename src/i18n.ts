@@ -101,8 +101,13 @@ const enResources: LanguageResources = {
             components: 'Components',
             modules: 'Modules',
             bindings: 'Bindings',
-            types: 'Types'
-        }
+            types: 'Types',
+            clusterByScope: 'Cluster by Scope',
+            filterPrimitives: 'Show Primitives'
+        },
+        export: 'Export Graph',
+        layoutVertical: 'Vertical Layout',
+        layoutHorizontal: 'Horizontal Layout'
     },
     // Hover
     hover: {
@@ -243,8 +248,13 @@ const zhTWResources: LanguageResources = {
             components: 'Components',
             modules: 'Modules',
             bindings: 'Bindings',
-            types: 'Types'
-        }
+            types: 'Types',
+            clusterByScope: '依作用域分群',
+            filterPrimitives: '顯示基本型別'
+        },
+        export: '匯出圖表',
+        layoutVertical: '垂直佈局',
+        layoutHorizontal: '水平佈局'
     },
     // Hover
     hover: {

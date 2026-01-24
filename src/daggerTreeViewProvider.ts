@@ -18,8 +18,19 @@ export interface TreeViewFilter {
 }
 
 /**
- * Dagger 依賴樹節點
+ * TreeView 篩選選項
  */
+export interface TreeViewFilter {
+    searchText: string;
+    filterByModule: boolean;
+    filterByType: boolean;
+    filterByScope: string | null; // null = 所有, 'Singleton' = 只顯示 Singleton, 'None' = 只顯示無作用域
+    showHiltOnly: boolean;
+    showProblemsOnly: boolean;
+}
+
+export type DaggerNodeType = 'root' | 'component' | 'module' | 'binding' | 'group_modules' | 'group_dependencies' | 'group_methods' | 'dependency' | 'error';
+
 export class DaggerTreeNode extends vscode.TreeItem {
     public isHiltComponent: boolean = false;
     public hasProblems: boolean = false;
@@ -29,29 +40,28 @@ export class DaggerTreeNode extends vscode.TreeItem {
     constructor(
         public readonly label: string,
         public readonly collapsibleState: vscode.TreeItemCollapsibleState,
-        public readonly component?: ComponentInfo,
-        public readonly binding?: BindingInfo
+        public readonly type: DaggerNodeType,
+        public readonly data?: any
     ) {
         super(label, collapsibleState);
-        
-        if (component) {
+
+        if (type === 'component') {
+            const component = data as ComponentInfo;
             this.tooltip = `${component.packageName}.${component.name}`;
             this.description = component.packageName;
             this.contextValue = 'component';
             this.iconPath = new vscode.ThemeIcon('package');
             this.providedTypesCount = component.methods?.length || 0;
-            
-            // 如果有問題，使用警告圖標
             if (this.hasProblems) {
                 this.iconPath = new vscode.ThemeIcon('warning', new vscode.ThemeColor('list.warningForeground'));
             }
-        } else if (binding) {
+        } else if (type === 'binding') {
+            const binding = data as BindingInfo;
             this.tooltip = `${binding.type} - ${binding.providedBy}`;
             this.description = binding.providedBy;
             this.contextValue = 'binding';
             this.scope = binding.scope || null;
-            
-            // 根據提供方式設定圖示
+
             if (binding.providedBy === 'provides') {
                 this.iconPath = new vscode.ThemeIcon('symbol-method');
             } else if (binding.providedBy === 'binds') {
@@ -59,43 +69,53 @@ export class DaggerTreeNode extends vscode.TreeItem {
             } else {
                 this.iconPath = new vscode.ThemeIcon('symbol-class');
             }
-        } else {
+        } else if (type === 'module') {
             this.contextValue = 'module';
             this.iconPath = new vscode.ThemeIcon('file-directory');
+        } else if (type === 'error') {
+            this.contextValue = 'error';
+            this.iconPath = new vscode.ThemeIcon('error', new vscode.ThemeColor('list.errorForeground'));
+        } else if (type.startsWith('group_')) {
+            this.contextValue = 'group';
+            // Folder icon for groups? Or default?
+            // Default chevron is fine, but maybe folder icon
+            // this.iconPath = new vscode.ThemeIcon('folder');
         }
     }
 
-    /**
-     * 更新描述以包含額外資訊
-     */
     updateDescription() {
         const parts: string[] = [];
-        
-        if (this.component) {
-            const originalDesc = this.component.packageName;
-            if (this.isHiltComponent) {
-                parts.push('Hilt');
-            }
-            if (this.providedTypesCount > 0) {
-                parts.push(`${this.providedTypesCount} types`);
-            }
-            if (this.hasProblems) {
-                parts.push('⚠');
-            }
-            
-            // 保留原始 package 名稱，並添加額外資訊
+
+        if (this.type === 'component') {
+            const component = this.data as ComponentInfo;
+            const originalDesc = component.packageName;
+            if (this.isHiltComponent) parts.push('Hilt');
+            if (this.providedTypesCount > 0) parts.push(`${this.providedTypesCount} types`);
+            if (this.hasProblems) parts.push('⚠');
+
             if (parts.length > 0) {
                 this.description = `${originalDesc} • ${parts.join(' • ')}`;
             } else {
                 this.description = originalDesc;
             }
-        } else if (this.binding) {
+        } else if (this.type === 'binding') {
+            const binding = this.data as BindingInfo;
             if (this.scope) {
-                this.description = `${this.binding.providedBy} • @${this.scope}`;
+                this.description = `${binding.providedBy} • @${this.scope}`;
             } else {
-                this.description = this.binding.providedBy;
+                this.description = binding.providedBy;
             }
         }
+        // Module description update logic if needed
+    }
+
+    // Helper to get component info if available (for backward compatibility or ease of use)
+    get component(): ComponentInfo | undefined {
+        return (this.type === 'component') ? this.data as ComponentInfo : undefined;
+    }
+
+    get binding(): BindingInfo | undefined {
+        return (this.type === 'binding') ? this.data as BindingInfo : undefined;
     }
 }
 
@@ -106,7 +126,7 @@ export class DaggerTreeNode extends vscode.TreeItem {
 export class DaggerTreeViewProvider implements vscode.TreeDataProvider<DaggerTreeNode> {
     private _onDidChangeTreeData: vscode.EventEmitter<DaggerTreeNode | undefined | null | void> = new vscode.EventEmitter<DaggerTreeNode | undefined | null | void>();
     readonly onDidChangeTreeData: vscode.Event<DaggerTreeNode | undefined | null | void> = this._onDidChangeTreeData.event;
-    
+
     private _onDidChangeFilter: vscode.EventEmitter<TreeViewFilter> = new vscode.EventEmitter<TreeViewFilter>();
     readonly onDidChangeFilter: vscode.Event<TreeViewFilter> = this._onDidChangeFilter.event;
 
@@ -165,7 +185,7 @@ export class DaggerTreeViewProvider implements vscode.TreeDataProvider<DaggerTre
 
         // 重新掃描
         this.components = await this.scanner.scan();
-        
+
         // 更新快取
         this.componentsCache.set(cacheKey, {
             components: this.components,
@@ -181,7 +201,7 @@ export class DaggerTreeViewProvider implements vscode.TreeDataProvider<DaggerTre
      */
     async incrementalRefresh(changedFiles: string[]) {
         const now = Date.now();
-        
+
         // 清除相關快取
         for (const filePath of changedFiles) {
             // 移除包含此檔案的快取
@@ -242,13 +262,13 @@ export class DaggerTreeViewProvider implements vscode.TreeDataProvider<DaggerTre
         if (!this.treeView) {
             return;
         }
-        
+
         const activeFilters: string[] = [];
         if (this.filter.searchText) {
             activeFilters.push(I18n.t('treeView.filter.activeSearch', { text: this.filter.searchText }));
         }
         if (this.filter.filterByScope) {
-            const scopeLabel = this.filter.filterByScope === 'None' 
+            const scopeLabel = this.filter.filterByScope === 'None'
                 ? I18n.t('treeView.filter.noScope')
                 : this.filter.filterByScope;
             activeFilters.push(I18n.t('treeView.filter.activeScope', { scope: scopeLabel }));
@@ -259,7 +279,7 @@ export class DaggerTreeViewProvider implements vscode.TreeDataProvider<DaggerTre
         if (this.filter.showProblemsOnly) {
             activeFilters.push(I18n.t('treeView.filter.problemsOnly'));
         }
-        
+
         if (activeFilters.length > 0) {
             this.treeView.message = activeFilters.join(' • ');
         } else {
@@ -338,162 +358,123 @@ export class DaggerTreeViewProvider implements vscode.TreeDataProvider<DaggerTre
 
     async getChildren(element?: DaggerTreeNode): Promise<DaggerTreeNode[]> {
         if (!element) {
-            // 根節點：顯示所有 Components（應用篩選）
+            // Root: Components
             const nodes = await Promise.all(
                 this.components.map(async component => {
                     const node = new DaggerTreeNode(
                         component.name,
                         vscode.TreeItemCollapsibleState.Collapsed,
+                        'component',
                         component
                     );
                     if (component.filePath) {
                         node.command = this.createOpenLocationCommand(component.filePath, 0);
-                        
-                        // 檢查是否為 Hilt 元件
                         node.isHiltComponent = this.hiltSupport.isHiltFile(component.filePath);
-                        
-                        // 檢查是否有問題
                         node.hasProblems = await this.checkComponentProblems(component);
                     }
                     node.updateDescription();
                     return node;
                 })
             );
-            
-            // 應用篩選
             return nodes.filter(node => this.shouldShowNode(node));
         }
 
-        if (element.component) {
-            // Component 節點：顯示其 Modules 和 Bindings
+        // Level 2: Component Children Groups
+        if (element.type === 'component') {
+            const component = element.data as ComponentInfo;
             const nodes: DaggerTreeNode[] = [];
-            
-            // 顯示 Modules
-            if (element.component.modules && element.component.modules.length > 0) {
+
+            // Modules Group
+            if (component.modules && component.modules.length > 0) {
                 const modulesNode = new DaggerTreeNode(
-                    I18n.t('treeView.modules', { count: element.component.modules.length }),
-                    vscode.TreeItemCollapsibleState.Collapsed
+                    I18n.t('treeView.modules', { count: component.modules.length }),
+                    vscode.TreeItemCollapsibleState.Collapsed,
+                    'group_modules',
+                    { component }
                 );
                 modulesNode.description = 'Modules';
-                (modulesNode as any)._component = element.component;
-                (modulesNode as any)._nodeType = 'modulesGroup';
-                
-                // 檢查模組是否有問題
+
+                // Check module problems
                 const moduleProblems = await Promise.all(
-                    element.component.modules.map(async moduleName => {
+                    component.modules.map(async moduleName => {
                         const modulePath = await this.moduleResolver.resolve(moduleName, {
-                            componentFilePath: element.component!.filePath,
-                            componentPackage: element.component!.packageName
+                            componentFilePath: component.filePath,
+                            componentPackage: component.packageName
                         });
                         return !modulePath;
                     })
                 );
-                if (moduleProblems.some(p => p)) {
-                    modulesNode.hasProblems = true;
-                }
+                if (moduleProblems.some(p => p)) modulesNode.hasProblems = true;
                 modulesNode.updateDescription();
                 nodes.push(modulesNode);
             }
-            
-            // 顯示 Dependencies
-            if (element.component.dependencies && element.component.dependencies.length > 0) {
-                const depsNode = new DaggerTreeNode(
-                    I18n.t('treeView.dependencies', { count: element.component.dependencies.length }),
-                    vscode.TreeItemCollapsibleState.Collapsed
-                );
-                depsNode.description = 'Dependencies';
-                (depsNode as any)._component = element.component;
-                (depsNode as any)._nodeType = 'dependenciesGroup';
-                nodes.push(depsNode);
+
+            // Dependencies Group
+            if (component.dependencies && component.dependencies.length > 0) {
+                nodes.push(new DaggerTreeNode(
+                    I18n.t('treeView.dependencies', { count: component.dependencies.length }),
+                    vscode.TreeItemCollapsibleState.Collapsed,
+                    'group_dependencies',
+                    { component }
+                ));
             }
-            
-            // 顯示 Component 方法（提供的 bindings）
-            if (element.component.methods && element.component.methods.length > 0) {
-                const methodsNode = new DaggerTreeNode(
-                    I18n.t('treeView.providedTypes', { count: element.component.methods.length }),
-                    vscode.TreeItemCollapsibleState.Collapsed
-                );
-                methodsNode.description = I18n.t('treeView.componentMethods');
-                (methodsNode as any)._component = element.component;
-                (methodsNode as any)._nodeType = 'providedTypesGroup';
-                nodes.push(methodsNode);
+
+            // Provided Types Group
+            if (component.methods && component.methods.length > 0) {
+                nodes.push(new DaggerTreeNode(
+                    I18n.t('treeView.providedTypes', { count: component.methods.length }),
+                    vscode.TreeItemCollapsibleState.Collapsed,
+                    'group_methods',
+                    { component }
+                ));
             }
-            
+
             return nodes;
         }
 
-        // 處理子節點
-        const parent = element;
-        
-        // 從父節點向上尋找 Component
-        let component: ComponentInfo | undefined = undefined;
-        if (parent.component) {
-            component = parent.component;
-        } else if ((parent as any)._component) {
-            // 如果父節點保存了 component 引用，使用它
-            component = (parent as any)._component;
-        } else {
-            // 嘗試從 label 找到對應的 component
-            component = this.components.find(c => 
-                c.name === parent.label || 
-                (c.modules && c.modules.includes(parent.label)) ||
-                (c.dependencies && c.dependencies.includes(parent.label))
-            );
-        }
-        
-        if (!component) {
-            return [];
-        }
+        // Level 3: Group Children
+        if (element.type === 'group_modules') {
+            const component = element.data.component as ComponentInfo;
+            if (!component.modules) return [];
 
-        // 檢查節點類型
-        const nodeType = (parent as any)._nodeType;
-        
-        // Modules 分組節點
-        if (nodeType === 'modulesGroup' || parent.label.trim().startsWith(I18n.t('treeView.modules', { count: 0 }).replace(/\s*\(\d+\)/, '').trim())) {
-            if (!component.modules || component.modules.length === 0) {
-                return [];
-            }
-            const moduleNodes = await Promise.all(
-                component.modules.map(async moduleName => {
-                    const moduleNode = new DaggerTreeNode(moduleName, vscode.TreeItemCollapsibleState.Collapsed);
-                    (moduleNode as any)._component = component;
-                    (moduleNode as any)._isModuleNode = true;
+            return Promise.all(component.modules.map(async moduleName => {
+                const moduleNode = new DaggerTreeNode(
+                    moduleName,
+                    vscode.TreeItemCollapsibleState.Collapsed, // Expandable!
+                    'module',
+                    { name: moduleName, component }
+                );
 
-                    const modulePath = await this.moduleResolver.resolve(moduleName, {
-                        componentFilePath: component.filePath,
-                        componentPackage: component.packageName
-                    });
-                    if (modulePath) {
-                        (moduleNode as any)._modulePath = modulePath;
-                        moduleNode.tooltip = modulePath;
-                        moduleNode.command = this.createOpenLocationCommand(modulePath, 0);
-                        
-                        // 檢查 Module 是否為 Hilt Module
-                        if (this.hiltSupport.isHiltFile(modulePath)) {
-                            moduleNode.description = 'Hilt Module';
-                        }
-                    } else {
-                        // 找不到模組檔案，標記為有問題
-                        moduleNode.hasProblems = true;
-                        moduleNode.updateDescription();
+                const modulePath = await this.moduleResolver.resolve(moduleName, {
+                    componentFilePath: component.filePath,
+                    componentPackage: component.packageName
+                });
+
+                if (modulePath) {
+                    moduleNode.tooltip = modulePath;
+                    moduleNode.command = this.createOpenLocationCommand(modulePath, 0);
+                    if (this.hiltSupport.isHiltFile(modulePath)) {
+                        moduleNode.description = 'Hilt Module';
                     }
-                    return moduleNode;
-                })
-            );
-            return moduleNodes;
+                } else {
+                    moduleNode.hasProblems = true;
+                    moduleNode.updateDescription();
+                }
+                return moduleNode;
+            }));
         }
 
-        // Dependencies 分組節點
-        if (nodeType === 'dependenciesGroup' || parent.label.trim().startsWith(I18n.t('treeView.dependencies', { count: 0 }).replace(/\s*\(\d+\)/, '').trim())) {
-            if (!component.dependencies || component.dependencies.length === 0) {
-                return [];
-            }
+        if (element.type === 'group_dependencies') {
+            const component = element.data.component as ComponentInfo;
+            if (!component.dependencies) return [];
+
             return component.dependencies.map(depName => {
                 const depComponent = this.components.find(c => c.name === depName);
                 if (depComponent) {
                     const depNode = new DaggerTreeNode(
                         depName,
                         vscode.TreeItemCollapsibleState.Collapsed,
+                        'component',
                         depComponent
                     );
                     if (depComponent.filePath) {
@@ -501,17 +482,15 @@ export class DaggerTreeViewProvider implements vscode.TreeDataProvider<DaggerTre
                     }
                     return depNode;
                 }
-                return new DaggerTreeNode(depName, vscode.TreeItemCollapsibleState.None);
+                return new DaggerTreeNode(depName, vscode.TreeItemCollapsibleState.None, 'dependency', { name: depName });
             });
         }
 
-        // Provided Types 分組節點
-        if (nodeType === 'providedTypesGroup' || parent.label.trim().startsWith(I18n.t('treeView.providedTypes', { count: 0 }).replace(/\s*\(\d+\)/, '').trim())) {
-            if (!component.methods || component.methods.length === 0) {
-                return [];
-            }
+        if (element.type === 'group_methods') {
+            const component = element.data.component as ComponentInfo;
+            if (!component.methods) return [];
+
             return component.methods.map(method => {
-                // 嘗試找到提供此類型的 binding
                 const binding: BindingInfo = {
                     type: method.returnType,
                     providedBy: 'component',
@@ -521,7 +500,7 @@ export class DaggerTreeViewProvider implements vscode.TreeDataProvider<DaggerTre
                 const node = new DaggerTreeNode(
                     `${method.returnType} ${method.name}()`,
                     vscode.TreeItemCollapsibleState.None,
-                    undefined,
+                    'binding',
                     binding
                 );
                 if (component.filePath) {
@@ -531,66 +510,56 @@ export class DaggerTreeViewProvider implements vscode.TreeDataProvider<DaggerTre
             });
         }
 
-        // Module 節點：顯示其 bindings
-        // 檢查是否是 module 節點（通過 _isModuleNode 標記或通過排除法判斷）
-        if ((parent as any)._isModuleNode || (parent.label && !parent.component && !parent.binding && !parent.label.includes('('))) {
-            // 這是一個 Module 名稱
-            const moduleName = parent.label;
-            const baseComponent = (parent as any)._component || component;
-            if (!baseComponent) {
-                return [];
-            }
-            
-            const modulePath = (parent as any)._modulePath || await this.moduleResolver.resolve(moduleName, {
-                componentFilePath: baseComponent.filePath,
-                componentPackage: baseComponent.packageName
+        // Level 4: Module Expansion (Bindings)
+        if (element.type === 'module') {
+            const modData = element.data as { name: string, component?: ComponentInfo };
+            const component = modData.component;
+
+            if (!component) return [];
+
+            const modulePath = await this.moduleResolver.resolve(modData.name, {
+                componentFilePath: component.filePath,
+                componentPackage: component.packageName
             });
-            
-            if (modulePath) {
-                const moduleInfo = await this.bindingAnalyzer.analyzeModule(modulePath);
-                if (moduleInfo && moduleInfo.bindings && moduleInfo.bindings.length > 0) {
-                    const nodes = moduleInfo.bindings.map(binding => {
-                        // 構建標籤：類型 + 方法名（如果有）+ scope + qualifier
-                        let label = binding.type;
-                        if (binding.methodName) {
-                            label += ` ${binding.methodName}()`;
-                        }
-                        if (binding.scope) {
-                            label += ` (@${binding.scope})`;
-                        }
-                        if (binding.qualifier) {
-                            label += ` [${binding.qualifier}]`;
-                        }
-                        const node = new DaggerTreeNode(
-                            label,
-                            vscode.TreeItemCollapsibleState.None,
-                            undefined,
-                            binding
-                        );
-                        node.scope = binding.scope || null;
-                        if (binding.location) {
-                            node.command = this.createOpenLocationCommand(binding.location, binding.line || 0);
-                        }
-                        node.updateDescription();
-                        return node;
-                    });
-                    
-                    // 應用篩選
-                    return nodes.filter(node => this.shouldShowNode(node));
-                } else {
-                    // 如果沒有 bindings，顯示提示
-                    return [new DaggerTreeNode(
-                        I18n.getLanguage() === 'zh-TW' ? '（無 bindings）' : '(No bindings)',
-                        vscode.TreeItemCollapsibleState.None
-                    )];
-                }
-            } else {
-                // 如果找不到 module 檔案，顯示提示
+
+            if (!modulePath) {
                 return [new DaggerTreeNode(
                     I18n.getLanguage() === 'zh-TW' ? '（找不到 Module 檔案）' : '(Module file not found)',
-                    vscode.TreeItemCollapsibleState.None
+                    vscode.TreeItemCollapsibleState.None,
+                    'error'
                 )];
             }
+
+            const moduleInfo = await this.bindingAnalyzer.analyzeModule(modulePath);
+            if (moduleInfo && moduleInfo.bindings && moduleInfo.bindings.length > 0) {
+                const nodes = moduleInfo.bindings.map(binding => {
+                    let label = binding.methodName
+                        ? `${binding.methodName}() : ${binding.type}`
+                        : binding.type;
+
+                    if (binding.scope) label += ` (@${binding.scope})`;
+                    if (binding.qualifier) label += ` [${binding.qualifier}]`;
+
+                    const node = new DaggerTreeNode(
+                        label,
+                        vscode.TreeItemCollapsibleState.None,
+                        'binding',
+                        binding
+                    );
+                    if (binding.location) {
+                        node.command = this.createOpenLocationCommand(binding.location, binding.line || 0);
+                    }
+                    node.updateDescription();
+                    return node;
+                });
+                return nodes.filter(node => this.shouldShowNode(node));
+            }
+
+            return [new DaggerTreeNode(
+                I18n.getLanguage() === 'zh-TW' ? '（無 bindings）' : '(No bindings)',
+                vscode.TreeItemCollapsibleState.None,
+                'error'
+            )];
         }
 
         return [];
@@ -606,4 +575,6 @@ export class DaggerTreeViewProvider implements vscode.TreeDataProvider<DaggerTre
             arguments: [filePath, line]
         };
     }
+
+
 }

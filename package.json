@@ -2,7 +2,7 @@
   "name": "dagger-stub-generator",
   "displayName": "Google Dagger Stub Generator",
   "description": "Automatically generate stub classes for Google Dagger Components, allowing the IDE to recognize auto‑generated Dagger classes / 自動為 Google Dagger Component 生成存根類別，讓 IDE 能夠識別自動生成的 Dagger 類別",
-  "version": "2.4.0",
+  "version": "2.4.5",
   "publisher": "lukeme1107",
   "author": {
     "name": "lukeme1107"
@@ -30,6 +30,12 @@
   ],
   "main": "./out/extension.js",
   "contributes": {
+    "snippets": [
+      {
+        "language": "java",
+        "path": "./snippets/dagger.json"
+      }
+    ],
     "commands": [
       {
         "command": "daggerStubGenerator.generate",
@@ -238,6 +244,7 @@
     "typescript": "^5.0.0"
   },
   "dependencies": {
-    "java-parser": "^3.0.1"
+    "java-parser": "^3.0.1",
+    "mermaid": "^11.12.2"
   }
 }

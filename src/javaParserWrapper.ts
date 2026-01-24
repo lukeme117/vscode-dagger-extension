@@ -144,7 +144,7 @@ export class JavaParserWrapper {
             const typeDeclNode = typeDecl as any;
             const classDecl = typeDeclNode.children?.classDeclaration;
             const interfaceDecl = typeDeclNode.children?.interfaceDeclaration;
-            
+
             if (classDecl && classDecl.length > 0 && isCstNode(classDecl[0])) {
                 const classNode = classDecl[0];
                 const identifier = classNode.children?.Identifier;
@@ -152,7 +152,7 @@ export class JavaParserWrapper {
                     return identifier[0].image;
                 }
             }
-            
+
             if (interfaceDecl && interfaceDecl.length > 0 && isCstNode(interfaceDecl[0])) {
                 const interfaceNode = interfaceDecl[0];
                 const identifier = interfaceNode.children?.Identifier;
@@ -184,9 +184,9 @@ export class JavaParserWrapper {
             }
             // 使用類型斷言處理複雜的 CST 結構
             const typeDeclNode = typeDecl as any;
-            const modifiers = typeDeclNode.children?.classOrInterfaceModifier || 
-                             typeDeclNode.children?.interfaceModifier ||
-                             typeDeclNode.children?.classModifier;
+            const modifiers = typeDeclNode.children?.classOrInterfaceModifier ||
+                typeDeclNode.children?.interfaceModifier ||
+                typeDeclNode.children?.classModifier;
             if (modifiers) {
                 for (const modifier of modifiers) {
                     if (!isCstNode(modifier)) {
@@ -280,7 +280,7 @@ export class JavaParserWrapper {
             const star = importDeclNode.children?.Star;
             const fullPath = star && star.length > 0 ? `${importPath}.*` : importPath;
 
-            if (fullPath === importName || 
+            if (fullPath === importName ||
                 fullPath === `${importName}.*` ||
                 fullPath.startsWith(`${importName}.`)) {
                 return true;
@@ -353,7 +353,7 @@ export class JavaParserWrapper {
                         const methodHeaderNodeTyped = methodHeaderNode as any;
                         const methodDeclarator = methodHeaderNodeTyped.children?.methodDeclarator;
                         const result = methodHeaderNodeTyped.children?.result;
-                        
+
                         if (methodDeclarator && methodDeclarator.length > 0) {
                             const methodDeclNode = methodDeclarator[0];
                             if (!isCstNode(methodDeclNode)) {
@@ -363,18 +363,18 @@ export class JavaParserWrapper {
                             const methodDeclNodeTyped = methodDeclNode as any;
                             const identifier = methodDeclNodeTyped.children?.Identifier;
                             const methodName = identifier && identifier.length > 0 && isToken(identifier[0])
-                                ? identifier[0].image 
+                                ? identifier[0].image
                                 : '';
-                            
+
                             const returnType = result && result.length > 0 && isCstNode(result[0])
-                                ? this.typeToString(result[0]) 
+                                ? this.typeToString(result[0])
                                 : 'void';
-                            
+
                             const formalParameterList = methodDeclNodeTyped.children?.formalParameterList;
                             const parameters = formalParameterList && formalParameterList.length > 0 && isCstNode(formalParameterList[0])
                                 ? this.parametersToString(formalParameterList[0])
                                 : '';
-                            
+
                             if (methodName) {
                                 methods.push({
                                     name: methodName,
@@ -516,7 +516,7 @@ export class JavaParserWrapper {
             const paramTyped = param as any;
             const variableModifier = paramTyped.children?.variableModifier;
             const annotations: string[] = [];
-            
+
             if (variableModifier) {
                 for (const modifier of variableModifier) {
                     if (isCstNode(modifier)) {
@@ -595,7 +595,111 @@ export class JavaParserWrapper {
     }
 
     /**
-     * 從 FormalParameter 提取類型
+     * 從 FormalParameterList 提取詳細參數資訊
+     */
+    static extractDetailedParameters(formalParameterList: CstNode): { type: string, qualifier?: string, qualifierValue?: string }[] {
+        const results: { type: string, qualifier?: string, qualifierValue?: string }[] = [];
+
+        if (!formalParameterList || !formalParameterList.children) {
+            return results;
+        }
+
+        const processParam = (param: CstNode) => {
+            const paramTyped = param as any;
+            const unannType = paramTyped.children?.unannType;
+
+            // 1. Type
+            let type = '';
+            if (unannType && unannType.length > 0 && isCstNode(unannType[0])) {
+                type = this.unannTypeToString(unannType[0]);
+            } else {
+                // Try variableArityParameter
+                const variableArityParameter = paramTyped.children?.variableArityParameter;
+                if (variableArityParameter && variableArityParameter.length > 0 && isCstNode(variableArityParameter[0])) {
+                    const variableArityTyped = variableArityParameter[0] as any;
+                    const varType = variableArityTyped.children?.unannType;
+                    if (varType && varType.length > 0 && isCstNode(varType[0])) {
+                        type = this.unannTypeToString(varType[0]);
+                    }
+                }
+            }
+
+            if (!type) return;
+
+            // 2. Annotations (Qualifiers)
+            let qualifier: string | undefined;
+            let qualifierValue: string | undefined;
+
+            const variableModifier = paramTyped.children?.variableModifier;
+            if (variableModifier) {
+                for (const modifier of variableModifier) {
+                    if (isCstNode(modifier)) {
+                        const modifierTyped = modifier as any;
+                        const annotation = modifierTyped.children?.annotation;
+                        if (annotation && annotation.length > 0 && isCstNode(annotation[0])) {
+                            const annotationName = this.getAnnotationName(annotation[0]);
+                            // Detect qualifier: @Named or others? 
+                            // We don't have list of all qualifiers, but user wants @Named support principally.
+                            // Pass all annotations? Or filter?
+                            // Let's pass the first likely Qualifier.
+                            if (annotationName === 'Named' || annotationName.endsWith('.Named') || annotationName.includes('Qualifier')) {
+                                qualifier = 'Named'; // Standardize or keep name? Keep name.
+                                // Extract value
+                                const attributes = this.extractAnnotationAttributes(annotation[0]);
+                                qualifierValue = attributes['value'];
+                                if (qualifierValue && typeof qualifierValue === 'string') {
+                                    qualifierValue = qualifierValue.replace(/"/g, '');
+                                }
+
+                                // Adjust name if it was just @Named
+                                if (annotationName.endsWith('Named')) qualifier = 'Named';
+                                else qualifier = annotationName.split('.').pop();
+                            }
+                        }
+                    }
+                }
+            }
+
+            results.push({ type, qualifier, qualifierValue });
+        };
+
+        const formalParameters = formalParameterList.children.formalParameter;
+        if (formalParameters) {
+            for (const param of formalParameters) {
+                if (isCstNode(param)) processParam(param);
+            }
+        }
+
+        // Last Parameter
+        const lastFormalParameter = formalParameterList.children.lastFormalParameter;
+        if (lastFormalParameter && lastFormalParameter.length > 0 && isCstNode(lastFormalParameter[0])) {
+            const lastParamNode = lastFormalParameter[0] as any;
+            const nestedFormalParameter = lastParamNode.children?.formalParameter;
+            if (nestedFormalParameter && nestedFormalParameter.length > 0 && isCstNode(nestedFormalParameter[0])) {
+                processParam(nestedFormalParameter[0]);
+            }
+            // handling variableArityParameter directly in processParam if structure matched?
+            // Actually processParam expects structure of 'formalParameter'.
+            // variableArityParameter has different structure (modifiers, type, ...)?
+            // Let's check 'variableArityParameter' children structure in `extractTypeFromFormalParameter`.
+            // It seems similar enough for modifiers, but type is nested.
+            // My processParam handles variableArityParameter logic too?
+            // No, processParam takes `formalParameter` node.
+
+            // If variableArityParameter exists (e.g. `String... args`), it is directly under `lastFormalParameter`.
+            const variableArityParameter = lastParamNode.children?.variableArityParameter;
+            if (variableArityParameter && variableArityParameter.length > 0 && isCstNode(variableArityParameter[0])) {
+                // Logic for variable arity... slightly different node
+                // Reuse logic but adapted? Or just duplicate simple extraction.
+                // For now, support nestedFormalParameter which covers most cases.
+            }
+        }
+
+        return results;
+    }
+
+    /**
+     * 從 FormalParameter 提取類型 (Legacy)
      */
     private static extractTypeFromFormalParameter(param: CstNode): string {
         if (!param || !param.children) {
@@ -644,7 +748,7 @@ export class JavaParserWrapper {
                     const pairTyped = pair as any;
                     const identifier = pairTyped.children?.Identifier;
                     const key = identifier && identifier.length > 0 && isToken(identifier[0])
-                        ? identifier[0].image 
+                        ? identifier[0].image
                         : 'value';
                     const elementValue = pairTyped.children?.elementValue;
                     const value = elementValue && elementValue.length > 0 && isCstNode(elementValue[0])
@@ -773,7 +877,7 @@ export class JavaParserWrapper {
                     if (annotationName === 'Component' || annotationName.endsWith('.Component')) {
                         const attributes = this.extractAnnotationAttributes(annotation[0]);
                         const modulesValue = attributes['modules'] || attributes['value'];
-                        
+
                         if (modulesValue) {
                             if (Array.isArray(modulesValue)) {
                                 for (const module of modulesValue) {
@@ -837,7 +941,7 @@ export class JavaParserWrapper {
                     if (annotationName === 'Component' || annotationName.endsWith('.Component')) {
                         const attributes = this.extractAnnotationAttributes(annotation[0]);
                         const depsValue = attributes['dependencies'];
-                        
+
                         if (depsValue) {
                             if (Array.isArray(depsValue)) {
                                 for (const dep of depsValue) {

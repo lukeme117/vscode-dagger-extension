@@ -49,6 +49,9 @@ export class AdvancedDiagnosticsProvider {
     private bindingAnalyzer: BindingAnalyzer;
     private moduleResolver: ModuleResolver;
 
+    // Cache for incremental scanning
+    private scanCache: Map<string, { mtime: number, components: ComponentInfo[] }> = new Map();
+
     constructor(
         workspaceRoot: string,
         stubDirectory: string,
@@ -71,7 +74,46 @@ export class AdvancedDiagnosticsProvider {
         this.diagnosticCollection.clear();
 
         const diagnostics: Map<string, vscode.Diagnostic[]> = new Map();
-        const components = await this.scanner.scan();
+
+        // 增量扫瞄
+        const javaFiles = await this.findJavaFilesRecursive(this.workspaceRoot);
+        const components: ComponentInfo[] = [];
+        const processedFiles = new Set<string>();
+
+        for (const filePath of javaFiles) {
+            // Skip generated files
+            if (filePath.includes(`${path.sep}bin${path.sep}`) ||
+                filePath.includes(`${path.sep}build${path.sep}`) ||
+                filePath.includes(`${path.sep}out${path.sep}`) ||
+                filePath.includes(`${path.sep}target${path.sep}`) ||
+                filePath.includes(`${path.sep}generated${path.sep}`)) {
+                continue;
+            }
+
+            try {
+                const stats = fs.statSync(filePath);
+                const mtime = stats.mtimeMs;
+                const cached = this.scanCache.get(filePath);
+
+                if (cached && cached.mtime === mtime) {
+                    components.push(...cached.components);
+                } else {
+                    const fileComponents = await this.scanner.scanFile(filePath);
+                    this.scanCache.set(filePath, { mtime, components: fileComponents });
+                    components.push(...fileComponents);
+                }
+                processedFiles.add(filePath);
+            } catch (e) {
+                console.error(`Error scanning file ${filePath}`, e);
+            }
+        }
+
+        // Cleanup cache for deleted files
+        for (const cachedPath of this.scanCache.keys()) {
+            if (!processedFiles.has(cachedPath)) {
+                this.scanCache.delete(cachedPath);
+            }
+        }
 
         if (components.length === 0) {
             return;
@@ -92,6 +134,10 @@ export class AdvancedDiagnosticsProvider {
         // 4. 检测循环依赖
         const circularDependencyErrors = this.detectCircularDependencies(components);
         this.addDiagnostics(diagnostics, circularDependencyErrors);
+
+        // 5. 检测最佳实践违规
+        const bestPracticeErrors = await this.detectBestPracticeViolations(components);
+        this.addDiagnostics(diagnostics, bestPracticeErrors);
 
         // 应用诊断到文件
         for (const [filePath, fileDiagnostics] of diagnostics) {
@@ -176,9 +222,6 @@ export class AdvancedDiagnosticsProvider {
                         [this.workspaceRoot, this.stubDirectory]
                     );
 
-                    // 检查是否有 @BindsInstance 提供该类型
-                    const hasBindsInstance = await this.checkBindsInstance(component.filePath, requiredType);
-
                     // 檢查是否為 Subcomponent Builder
                     let missingSubcomponent: string | undefined;
                     if (requiredType.endsWith('.Builder')) {
@@ -199,7 +242,7 @@ export class AdvancedDiagnosticsProvider {
                         }
                     }
 
-                    if (!hasInjectConstructor && !hasBindsInstance) {
+                    if (!hasInjectConstructor) {
                         const filePath = component.filePath;
                         const line = this.findComponentLine(filePath, component.name);
                         const range = new vscode.Range(
@@ -221,7 +264,7 @@ export class AdvancedDiagnosticsProvider {
 
                         if (missingSubcomponent) {
                             error.missingSubcomponent = missingSubcomponent;
-                            error.message += ` (Subcomponent Builder missing from Module)`;
+                            error.message += ` (Subcomponent Builder missing form Module)`;
                         }
 
                         errors.push(error);
@@ -417,6 +460,42 @@ export class AdvancedDiagnosticsProvider {
             }
         }
 
+        return errors;
+    }
+
+    /**
+     * 檢測最佳實踐違規 (例如: 未限定的 Primitive 注入)
+     */
+    private async detectBestPracticeViolations(components: ComponentInfo[]): Promise<DiagnosticError[]> {
+        const errors: DiagnosticError[] = [];
+        const primitiveTypes = new Set(['String', 'Integer', 'int', 'Boolean', 'boolean', 'Long', 'long', 'Double', 'double', 'Float', 'float']);
+
+        for (const component of components) {
+            const bindings = await this.getComponentBindings(component);
+            for (const binding of bindings) {
+                // 跳過 stub 目錄
+                if (binding.location && binding.location.startsWith(this.stubDirectory)) {
+                    continue;
+                }
+
+                const simpleType = this.extractSimpleName(binding.type);
+                if (primitiveTypes.has(simpleType) && !binding.qualifier) {
+                    errors.push({
+                        type: DiagnosticErrorType.ScopeIncompatibility, // Reuse or add new type if strictly needed, using ScopeIncompatibility as placeholder or generic Warning
+                        message: `Injecting primitive type '${simpleType}' without a Qualifier is discouraged. Consider using @Named or a custom @Qualifier.`,
+                        filePath: binding.location,
+                        line: binding.line,
+                        range: new vscode.Range(
+                            new vscode.Position(binding.line, 0),
+                            new vscode.Position(binding.line, 200)
+                        ),
+                        severity: vscode.DiagnosticSeverity.Warning,
+                        code: 'PRIMITIVE_INJECTION',
+                        componentName: component.name
+                    });
+                }
+            }
+        }
         return errors;
     }
 

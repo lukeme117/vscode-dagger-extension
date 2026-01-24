@@ -1,6 +1,6 @@
 # Google Dagger Stub Generator - VS Code Extension
 
-[![Version](https://img.shields.io/badge/version-2.4.0-blue.svg)](https://github.com/your-repo/vscode-dagger-extension)
+[![Version](https://img.shields.io/badge/version-2.4.5-blue.svg)](https://github.com/lukeme117/vscode-dagger-extension)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 ## 📋 Introduction
@@ -17,15 +17,16 @@ When you use `DaggerConfigComponent.create()`, the IDE shows an error because th
 
 ### 🎯 Core Features
 
-- **🔍 Auto-scanning**: Automatically scans all interfaces annotated with `@Component` and `@Subcomponent` in your project
-- **🎯 Auto-generation**: Automatically generates corresponding `DaggerXXX` stub classes with full support for:
-  - `create()` static methods
-  - `builder()` static methods
-  - `Builder` inner classes
-  - `@Component.Factory` interfaces with parameter support
-- **🔄 Real-time updates**: Monitors file changes and automatically updates stub classes
-- **🛡️ Security mechanism**: Intelligently distinguishes Google Dagger from Spring Boot `@Component` annotations
-- **🌐 Internationalization**: Full support for English and Traditional Chinese with real-time language switching
+- **🔍 Auto-Scan**: Automatically scans all interfaces annotated with `@Component` and `@Subcomponent` in your project
+- **🎯 Auto-Generate**: Automatically generates corresponding `DaggerXXX` stub classes with full support for:
+  - `create()` static method
+  - `builder()` static method
+  - `Builder` inner class
+  - `@Component.Factory` interface with parameters
+- **🔄 Real-time Updates**: Watches file changes and automatically updates stub classes
+- **🛡️ Safety Mechanism**: Intelligently distinguishes between Google Dagger and Spring Boot's `@Component` annotations
+- **🌐 Internationalization**: Full support for English and Traditional Chinese with instant language switching
+- **📝 Code Snippets**: Quick templates with bilingual educational comments for Module, Component, Subcomponent, @Provides, and @Binds
 
 ### 🧭 Navigation & Code Intelligence
 
@@ -71,12 +72,15 @@ When you use `DaggerConfigComponent.create()`, the IDE shows an error because th
   - Collapsible groups for better organization
 
 - **Interactive Dependency Graph** (Editor Webview Panel):
-  - Visualize complete dependency relationships in an interactive graph
+  - Visualize complete dependency relationships using **Mermaid.js** for professional diagrams
+  - **Multiple Layout Options**: Top-Down, Left-Right, and more for optimal viewing
+  - **Export Functionality**: Save graph as Markdown or PNG image for documentation
   - **Node Types**: Components, Modules, Bindings, and Types
   - **Edge Types**: Component-Module, Component-Dependency, Module-Binding, Binding-Dependency
   - **Interactive Features**:
     - Pan and zoom for navigation
     - Search and filter nodes by type
+    - Filter primitive types for cleaner views
     - Click nodes to jump to source code
     - Refresh to update graph data
   - Open from Dagger Explorer toolbar or command palette
@@ -159,7 +163,7 @@ When you use `DaggerConfigComponent.create()`, the IDE shows an error because th
 
 ### Method 2: Install from VSIX Package
 
-1. Download the latest `.vsix` file from [Releases](https://github.com/your-repo/vscode-dagger-extension/releases)
+1. Download the latest `.vsix` file from [Releases](https://github.com/lukeme117/vscode-dagger-extension/releases)
 2. Open VS Code command palette (`Ctrl+Shift+P` or `Cmd+Shift+P` on Mac)
 3. Run "Extensions: Install from VSIX..."
 4. Select the downloaded `.vsix` file
@@ -245,6 +249,18 @@ Use the command palette (`Ctrl+Shift+P` or `Cmd+Shift+P`) to access:
 - **Dagger: Search in Tree** - Search for components, modules, or types
 - **Dagger: Filter by Scope** - Filter components by scope
 - **Dagger: Clear Filters** - Clear all active filters
+
+### Using Code Snippets
+
+Type the following prefixes in a Java file to quickly generate Dagger boilerplate:
+
+- **`dagger-module`** - Generate a complete Module with @Provides method
+- **`dagger-component`** - Generate a complete Component interface
+- **`dagger-subcomponent`** - Generate a Subcomponent with Builder
+- **`dagger-provides`** - Generate a single @Provides method
+- **`dagger-binds`** - Generate a single @Binds method
+
+All snippets include bilingual (English/Chinese) comments explaining Dagger concepts.
 
 ### Using the Dagger Explorer
 

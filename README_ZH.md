@@ -1,6 +1,6 @@
 # Google Dagger Stub Generator - VS Code 擴充功能
 
-[![Version](https://img.shields.io/badge/version-2.4.0-blue.svg)](https://github.com/your-repo/vscode-dagger-extension)
+[![Version](https://img.shields.io/badge/version-2.4.5-blue.svg)](https://github.com/lukeme117/vscode-dagger-extension)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 ## 📋 簡介
@@ -26,6 +26,7 @@
 - **🔄 即時更新**：監聽檔案變更，自動更新存根類別
 - **🛡️ 安全機制**：智能區分 Google Dagger 和 Spring Boot 的 `@Component` 註解
 - **🌐 國際化**：完整支援英文和繁體中文，支援即時語言切換
+- **📝 程式碼片段**：快速模板，包含雙語教學註解，涵蓋 Module、Component、Subcomponent、@Provides 和 @Binds
 
 ### 🧭 導航與程式碼智能
 
@@ -71,12 +72,15 @@
   - 可折疊群組，更好的組織結構
 
 - **互動式依賴關係圖**（編輯器 Webview 面板）：
-  - 在互動式圖表中視覺化完整的依賴關係
+  - 使用 **Mermaid.js** 視覺化完整的依賴關係，呈現專業圖表
+  - **多種佈局選項**：上至下、左至右等，提供最佳檢視體驗
+  - **匯出功能**：將圖表儲存為 Markdown 或 PNG 圖片，用於文檔
   - **節點類型**：Components、Modules、Bindings 和 Types
   - **邊緣類型**：Component-Module、Component-Dependency、Module-Binding、Binding-Dependency
   - **互動功能**：
     - 平移和縮放進行導航
     - 依類型搜尋和篩選節點
+    - 篩選基本型別，獲得更清晰的檢視
     - 點擊節點跳轉到原始碼
     - 重新整理以更新圖表資料
   - 從 Dagger Explorer 工具列或命令面板開啟
@@ -159,7 +163,7 @@
 
 ### 方法二：從 VSIX 套件安裝
 
-1. 從 [Releases](https://github.com/your-repo/vscode-dagger-extension/releases) 下載最新的 `.vsix` 檔案
+1. 從 [Releases](https://github.com/lukeme117/vscode-dagger-extension/releases) 下載最新的 `.vsix` 檔案
 2. 開啟 VS Code 命令面板（`Ctrl+Shift+P` 或 Mac 上的 `Cmd+Shift+P`）
 3. 執行「擴充功能：從 VSIX 安裝...」
 4. 選擇下載的 `.vsix` 檔案
@@ -245,6 +249,18 @@ npm run package
 - **Dagger: 在樹狀圖中搜尋** - 搜尋元件、模組或類型
 - **Dagger: 依作用域篩選** - 依作用域篩選元件
 - **Dagger: 清除篩選** - 清除所有活動的篩選
+
+### 使用程式碼片段
+
+在 Java 檔案中輸入以下前綴，快速生成 Dagger 樣板程式碼：
+
+- **`dagger-module`** - 生成完整的 Module，包含 @Provides 方法
+- **`dagger-component`** - 生成完整的 Component 介面
+- **`dagger-subcomponent`** - 生成包含 Builder 的 Subcomponent
+- **`dagger-provides`** - 生成單一 @Provides 方法
+- **`dagger-binds`** - 生成單一 @Binds 方法
+
+所有片段都包含雙語（英文/中文）註解，解釋 Dagger 概念。
 
 ### 使用 Dagger Explorer
 
