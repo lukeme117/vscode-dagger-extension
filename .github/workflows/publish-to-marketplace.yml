@@ -2,7 +2,7 @@ name: Publish to VS Code Marketplace
 
 on:
   release:
-    types: [published]  # 當 GitHub Release 發布時觸發
+    types: [created, published]  # 當 GitHub Release 創建或發布時觸發
   workflow_dispatch:   # 允許手動觸發
 
 permissions:
