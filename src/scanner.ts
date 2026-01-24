@@ -33,7 +33,7 @@ export interface MethodInfo {
  * 掃描專案中所有標註 @Component 的介面
  */
 export class DaggerComponentScanner {
-    constructor(private workspaceRoot: string) {}
+    constructor(private workspaceRoot: string) { }
 
     /**
      * 掃描整個工作區中的 Dagger Component
@@ -41,7 +41,7 @@ export class DaggerComponentScanner {
     async scan(): Promise<ComponentInfo[]> {
         const components: ComponentInfo[] = [];
         const javaFiles = await this.findJavaFiles(this.workspaceRoot);
-        
+
         for (const filePath of javaFiles) {
             const fileComponents = await this.scanFile(filePath);
             components.push(...fileComponents);
@@ -54,8 +54,17 @@ export class DaggerComponentScanner {
      * 掃描單一檔案中的 Dagger Component
      */
     async scanFile(filePath: string): Promise<ComponentInfo[]> {
+        // 排除生成的檔案
+        if (filePath.includes(`${path.sep}bin${path.sep}`) ||
+            filePath.includes(`${path.sep}build${path.sep}`) ||
+            filePath.includes(`${path.sep}out${path.sep}`) ||
+            filePath.includes(`${path.sep}target${path.sep}`) ||
+            filePath.includes(`${path.sep}generated${path.sep}`)) {
+            return [];
+        }
+
         const content = fs.readFileSync(filePath, 'utf-8');
-        
+
         // 優先使用 Java Parser，如果失敗則回退到 Regex
         try {
             const ast = JavaParserWrapper.parseContent(content);
@@ -65,7 +74,7 @@ export class DaggerComponentScanner {
         } catch (error) {
             console.log(`Java Parser 解析失敗，使用 Regex 回退: ${filePath}`, error);
         }
-        
+
         // 回退到原有的 Regex 解析
         return this.parseComponent(content, filePath);
     }
@@ -120,8 +129,8 @@ export class DaggerComponentScanner {
         // 方法 3: 檢查是否有 Spring 的 @Component（明確排除）
         const hasSpringComponent = imports.some(imp => {
             return imp === 'org.springframework.stereotype.Component' ||
-                   imp === 'org.springframework.stereotype.*' ||
-                   imp.startsWith('org.springframework.');
+                imp === 'org.springframework.stereotype.*' ||
+                imp.startsWith('org.springframework.');
         });
 
         // 如果有 Spring 的 import，且沒有 Dagger 的 import，則不是 Dagger Component
@@ -142,7 +151,7 @@ export class DaggerComponentScanner {
         // 檢查是否為 Dagger Component 或 Subcomponent
         const isComponent = this.isDaggerComponent(content);
         const isSubcomponent = this.isDaggerSubcomponent(content);
-        
+
         if (!isComponent && !isSubcomponent) {
             return components;
         }
@@ -163,12 +172,12 @@ export class DaggerComponentScanner {
         const modules: string[] = [];
         const dependencies: string[] = [];
         let parentComponent: string | undefined;
-        
+
         if (isSubcomponent) {
             const subcomponentMatch = content.match(/@Subcomponent\s*\(([\s\S]*?)\)/);
             if (subcomponentMatch) {
                 const annotationContent = subcomponentMatch[1];
-                
+
                 // 提取 modules
                 const modulesMatch = annotationContent.match(/modules\s*=\s*\{?([^}]+)\}?/);
                 if (modulesMatch) {
@@ -183,7 +192,7 @@ export class DaggerComponentScanner {
             const componentMatch = content.match(/@Component\s*\(([\s\S]*?)\)/);
             if (componentMatch) {
                 const annotationContent = componentMatch[1];
-                
+
                 // 提取 modules
                 const modulesMatch = annotationContent.match(/modules\s*=\s*\{?([^}]+)\}?/);
                 if (modulesMatch) {
@@ -193,7 +202,7 @@ export class DaggerComponentScanner {
                         modules.push(match[1]);
                     }
                 }
-                
+
                 // 提取 dependencies
                 const dependenciesMatch = annotationContent.match(/dependencies\s*=\s*\{?([^}]+)\}?/);
                 if (dependenciesMatch) {
@@ -207,8 +216,8 @@ export class DaggerComponentScanner {
         }
 
         // 檢查是否有 @Component.Factory
-        const hasFactory = /@Component\.Factory/.test(content) || 
-                          /interface\s+\w*\s*Factory/.test(content);
+        const hasFactory = /@Component\.Factory/.test(content) ||
+            /interface\s+\w*\s*Factory/.test(content);
 
         // 提取 Factory 的 create 方法（如果有）
         let factoryMethod: MethodInfo | undefined;
@@ -226,12 +235,12 @@ export class DaggerComponentScanner {
             const returnType = methodMatch[1].trim();
             const methodName = methodMatch[2].trim();
             const parameters = methodMatch[3].trim();
-            
+
             // 跳過 Factory 介面內的方法（已經單獨提取）
             if (hasFactory && this.isInsideFactoryInterface(content, methodMatch.index)) {
                 continue;
             }
-            
+
             methods.push({
                 returnType,
                 name: methodName,
@@ -262,7 +271,7 @@ export class DaggerComponentScanner {
         // 尋找 @Component.Factory 註解
         const factoryAnnotationRegex = /@Component\.Factory\s*/;
         const factoryMatch = factoryAnnotationRegex.exec(content);
-        
+
         if (!factoryMatch) {
             return undefined;
         }
@@ -270,11 +279,11 @@ export class DaggerComponentScanner {
         // 從 @Component.Factory 開始，尋找 Factory 介面定義
         const startIndex = factoryMatch.index;
         const afterAnnotation = content.substring(startIndex);
-        
+
         // 尋找 Factory 介面定義（可能是 interface Factory 或 interface XxxFactory）
         const factoryInterfaceRegex = /interface\s+(\w*Factory)\s*\{/;
         const interfaceMatch = factoryInterfaceRegex.exec(afterAnnotation);
-        
+
         if (!interfaceMatch) {
             return undefined;
         }
@@ -282,12 +291,12 @@ export class DaggerComponentScanner {
         // 找到 Factory 介面的結束位置
         const interfaceStart = startIndex + interfaceMatch.index;
         const interfaceName = interfaceMatch[1];
-        
+
         // 尋找 Factory 介面的結束大括號
         let braceCount = 0;
         let inInterface = false;
         let interfaceEnd = interfaceStart;
-        
+
         for (let i = interfaceStart; i < content.length; i++) {
             const char = content[i];
             if (char === '{') {
@@ -304,19 +313,19 @@ export class DaggerComponentScanner {
 
         // 在 Factory 介面內尋找 create 方法
         const factoryContent = content.substring(interfaceStart, interfaceEnd);
-        
+
         // 尋找 create 方法（支援跨行、參數、註解）
         // 匹配模式：可選的註解 + 返回類型 + create + (參數)
         const createMethodRegex = /(?:@[\w.]+(?:\s*\([^)]*\))?\s+)*(\w+(?:\s*<[^>]+>)?(?:\s*\[\])?)\s+create\s*\(([\s\S]*?)\)\s*;/;
         const createMatch = createMethodRegex.exec(factoryContent);
-        
+
         if (createMatch) {
             const returnType = createMatch[1].trim();
             let parameters = createMatch[2].trim();
-            
+
             // 清理參數：移除多餘的空白和換行，但保留註解
             parameters = parameters.replace(/\s+/g, ' ').trim();
-            
+
             return {
                 returnType,
                 name: 'create',
@@ -339,18 +348,18 @@ export class DaggerComponentScanner {
         while ((factoryMatch = factoryAnnotationRegex.exec(content)) !== null) {
             const startIndex = factoryMatch.index;
             const afterAnnotation = content.substring(startIndex);
-            
+
             const factoryInterfaceRegex = /interface\s+(\w*Factory)\s*\{/;
             const interfaceMatch = factoryInterfaceRegex.exec(afterAnnotation);
-            
+
             if (interfaceMatch) {
                 const interfaceStart = startIndex + interfaceMatch.index;
-                
+
                 // 尋找介面的結束位置
                 let braceCount = 0;
                 let inInterface = false;
                 let interfaceEnd = interfaceStart;
-                
+
                 for (let i = interfaceStart; i < content.length; i++) {
                     const char = content[i];
                     if (char === '{') {
@@ -364,7 +373,7 @@ export class DaggerComponentScanner {
                         }
                     }
                 }
-                
+
                 factoryRanges.push({ start: interfaceStart, end: interfaceEnd });
             }
         }
@@ -381,9 +390,9 @@ export class DaggerComponentScanner {
 
         // 檢查是否有 Dagger 的 import
         const hasDaggerImport = JavaParserWrapper.hasImport(ast, 'dagger.Component') ||
-                               JavaParserWrapper.hasImport(ast, 'dagger.Subcomponent') ||
-                               JavaParserWrapper.hasImport(ast, 'dagger');
-        
+            JavaParserWrapper.hasImport(ast, 'dagger.Subcomponent') ||
+            JavaParserWrapper.hasImport(ast, 'dagger');
+
         if (!hasDaggerImport) {
             return components;
         }
@@ -464,9 +473,9 @@ export class DaggerComponentScanner {
 
         return imports.some(imp => {
             return imp === 'dagger.Subcomponent' ||
-                   imp === 'dagger' ||
-                   imp === 'dagger.*' ||
-                   (imp.startsWith('dagger.') && imp.endsWith('.*'));
+                imp === 'dagger' ||
+                imp === 'dagger.*' ||
+                (imp.startsWith('dagger.') && imp.endsWith('.*'));
         });
     }
 
@@ -479,12 +488,14 @@ export class DaggerComponentScanner {
 
         for (const entry of entries) {
             const fullPath = path.join(dir, entry.name);
-            
+
             // 跳過隱藏目錄和建置目錄
-            if (entry.name.startsWith('.') || 
-                entry.name === 'build' || 
+            if (entry.name.startsWith('.') ||
+                entry.name === 'build' ||
                 entry.name === 'bin' ||
                 entry.name === 'out' ||
+                entry.name === 'target' ||
+                entry.name === 'generated' ||
                 entry.name === 'node_modules') {
                 continue;
             }

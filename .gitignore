@@ -6,3 +6,8 @@ out/
 
 # Icon backup
 icon-original.png
+
+# test
+test/
+.dagger-stubs/
+.vscode/

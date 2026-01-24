@@ -550,6 +550,77 @@ export class JavaParserWrapper {
     }
 
     /**
+     * 提取參數類型列表
+     */
+    static extractParameterTypes(formalParameterList: CstNode): string[] {
+        const types: string[] = [];
+
+        if (!formalParameterList || !formalParameterList.children) {
+            return types;
+        }
+
+        const formalParameters = formalParameterList.children.formalParameter;
+        if (formalParameters && formalParameters.length > 0) {
+            for (const param of formalParameters) {
+                if (!isCstNode(param)) {
+                    continue;
+                }
+                const type = this.extractTypeFromFormalParameter(param);
+                if (type) {
+                    types.push(type);
+                }
+            }
+        }
+
+        const lastFormalParameter = formalParameterList.children.lastFormalParameter;
+        if (lastFormalParameter && lastFormalParameter.length > 0 && isCstNode(lastFormalParameter[0])) {
+            const lastParamNode = lastFormalParameter[0] as any;
+            const nestedFormalParameter = lastParamNode.children?.formalParameter;
+            const variableArityParameter = lastParamNode.children?.variableArityParameter;
+
+            if (nestedFormalParameter && nestedFormalParameter.length > 0 && isCstNode(nestedFormalParameter[0])) {
+                const type = this.extractTypeFromFormalParameter(nestedFormalParameter[0]);
+                if (type) {
+                    types.push(type);
+                }
+            } else if (variableArityParameter && variableArityParameter.length > 0 && isCstNode(variableArityParameter[0])) {
+                const type = this.extractTypeFromFormalParameter(variableArityParameter[0]);
+                if (type) {
+                    types.push(type);
+                }
+            }
+        }
+
+        return types;
+    }
+
+    /**
+     * 從 FormalParameter 提取類型
+     */
+    private static extractTypeFromFormalParameter(param: CstNode): string {
+        if (!param || !param.children) {
+            return '';
+        }
+
+        const paramTyped = param as any;
+        const unannType = paramTyped.children?.unannType;
+        if (unannType && unannType.length > 0 && isCstNode(unannType[0])) {
+            return this.unannTypeToString(unannType[0]);
+        }
+
+        const variableArityParameter = paramTyped.children?.variableArityParameter;
+        if (variableArityParameter && variableArityParameter.length > 0 && isCstNode(variableArityParameter[0])) {
+            const variableArityTyped = variableArityParameter[0] as any;
+            const varType = variableArityTyped.children?.unannType;
+            if (varType && varType.length > 0 && isCstNode(varType[0])) {
+                return this.unannTypeToString(varType[0]);
+            }
+        }
+
+        return '';
+    }
+
+    /**
      * 提取註解中的屬性
      */
     static extractAnnotationAttributes(annotation: CstNode): { [key: string]: any } {

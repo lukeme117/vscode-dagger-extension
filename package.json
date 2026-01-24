@@ -1,11 +1,11 @@
 {
   "name": "dagger-stub-generator",
   "displayName": "Google Dagger Stub Generator",
-  "description": "自動為 Google Dagger Component 生成存根類別，讓 IDE 能夠識別自動生成的 Dagger 類別",
-  "version": "2.3.0",
-  "publisher": "lukeme117",
+  "description": "Automatically generate stub classes for Google Dagger Components, allowing the IDE to recognize auto‑generated Dagger classes / 自動為 Google Dagger Component 生成存根類別，讓 IDE 能夠識別自動生成的 Dagger 類別",
+  "version": "2.4.0",
+  "publisher": "lukeme1107",
   "author": {
-    "name": "lukeme117"
+    "name": "lukeme1107"
   },
   "license": "MIT",
   "icon": "icon.png",
@@ -69,6 +69,62 @@
         "title": "Refresh Dagger Explorer",
         "category": "Dagger",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "daggerStubGenerator.openGraph",
+        "title": "Dagger: Open Dependency Graph",
+        "category": "Dagger",
+        "icon": "$(graph)"
+      },
+      {
+        "command": "daggerStubGenerator.refreshGraph",
+        "title": "Dagger: Refresh Dependency Graph",
+        "category": "Dagger",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "daggerStubGenerator.openLocation",
+        "title": "Dagger: Open Location",
+        "category": "Dagger"
+      },
+      {
+        "command": "daggerStubGenerator.searchTree",
+        "title": "Dagger: Search in Tree",
+        "category": "Dagger",
+        "icon": "$(search)"
+      },
+      {
+        "command": "daggerStubGenerator.filterByScope",
+        "title": "Dagger: Filter by Scope",
+        "category": "Dagger",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "daggerStubGenerator.toggleHiltFilter",
+        "title": "Dagger: Toggle Hilt Only",
+        "category": "Dagger"
+      },
+      {
+        "command": "daggerStubGenerator.toggleProblemsFilter",
+        "title": "Dagger: Toggle Problems Only",
+        "category": "Dagger"
+      },
+      {
+        "command": "daggerStubGenerator.clearFilters",
+        "title": "Dagger: Clear Filters",
+        "category": "Dagger"
+      },
+      {
+        "command": "daggerStubGenerator.filterOptions",
+        "title": "Dagger: Filter Options",
+        "category": "Dagger",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "daggerStubGenerator.refreshOptions",
+        "title": "Dagger: Refresh Options",
+        "category": "Dagger",
+        "icon": "$(refresh)"
       }
     ],
     "views": {
@@ -100,7 +156,32 @@
       ],
       "view/title": [
         {
-          "command": "daggerStubGenerator.refreshTree",
+          "command": "daggerStubGenerator.refreshOptions",
+          "when": "view == daggerExplorer",
+          "group": "navigation"
+        },
+        {
+          "command": "daggerStubGenerator.openGraph",
+          "when": "view == daggerExplorer",
+          "group": "navigation"
+        },
+        {
+          "command": "daggerStubGenerator.searchTree",
+          "when": "view == daggerExplorer",
+          "group": "navigation"
+        },
+        {
+          "command": "daggerStubGenerator.filterByScope",
+          "when": "view == daggerExplorer",
+          "group": "navigation"
+        },
+        {
+          "command": "daggerStubGenerator.filterOptions",
+          "when": "view == daggerExplorer",
+          "group": "navigation"
+        },
+        {
+          "command": "daggerStubGenerator.clearFilters",
           "when": "view == daggerExplorer",
           "group": "navigation"
         }

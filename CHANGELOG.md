@@ -1,5 +1,48 @@
 # 更新日誌
 
+## [2.4.0] - 2026-01-24
+
+### ✨ 新功能
+
+- **進階錯誤診斷與快速修復**：
+  - 檢測重複綁定、作用域不相容、循環依賴、缺失綁定等錯誤
+  - 提供 Quick Fix 功能：一鍵創建缺失的 @Provides/@Binds 方法或新 Module
+  - 支援 Subcomponent Builder 檢測與快速修復（自動將 Subcomponent 添加到 Module）
+  - 支援 @BindsInstance 檢測，避免誤報
+
+- **互動式依賴關係圖**：
+  - 在編輯器區域開啟可縮放的依賴關係圖（Webview Panel）
+  - 支援搜尋、過濾節點（Components、Modules、Bindings、Types）
+  - 點擊節點可直接跳轉到對應的類別定義
+  - 顯示完整的依賴關係鏈
+
+- **增強的 TreeView 功能**：
+  - 搜尋與篩選功能（按模組、類型、作用域）
+  - 顯示節點的提供型別數量和作用域
+  - 標示 Hilt 元件和問題節點（例如缺失綁定）
+  - Module 綁定顯示方法名稱
+  - 下拉式選單整合篩選和刷新選項
+
+### 🔧 改進
+
+- **診斷準確性提升**：
+  - 忽略 void 返回類型（Members Injection 方法）
+  - 忽略 Subcomponent Factory 方法
+  - 忽略 Builder/Factory（Component 自身的一部分）
+  - 不從 Component 方法參數中提取依賴（參數由調用者提供）
+  - Multibinding（IntoSet, IntoMap）允許多個綁定
+  - 掃描 stub 目錄以避免誤報
+
+- **UI/UX 改進**：
+  - 將多個按鈕整合為下拉式選單，節省版面空間
+  - 改進 TreeView 節點顯示，包含更多有用資訊
+
+### 🐛 修復
+
+- 修復 TreeView 中點擊 Modules 和 Provided Types 無法展開的問題
+- 修復 Module 綁定不顯示方法名稱的問題
+- 修復診斷對 stub 目錄的誤報問題
+
 ## [2.3.0] - 2026-01-22
 
 ### 🐛 重要修復

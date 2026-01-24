@@ -1,0 +1,94 @@
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 12px;
+    font-family: var(--vscode-font-family);
+    color: var(--vscode-foreground);
+    background: var(--vscode-editor-background);
+}
+
+#controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+#controls input[type="text"] {
+    flex: 1 1 240px;
+    padding: 6px 8px;
+    border: 1px solid var(--vscode-input-border);
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-foreground);
+}
+
+#controls label {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    font-size: 12px;
+}
+
+#controls button {
+    padding: 6px 10px;
+    border: 1px solid var(--vscode-button-border, transparent);
+    background: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+    cursor: pointer;
+}
+
+#graphContainer {
+    position: relative;
+    height: calc(100vh - 64px);
+    border: 1px solid var(--vscode-editorWidget-border);
+    background: var(--vscode-editor-background);
+}
+
+#graphSvg {
+    width: 100%;
+    height: 100%;
+}
+
+.edge {
+    stroke: var(--vscode-editorLineNumber-foreground);
+    stroke-width: 1;
+    fill: none;
+}
+
+.node rect {
+    fill: var(--vscode-sideBar-background);
+    stroke: var(--vscode-editorWidget-border);
+    stroke-width: 1;
+    rx: 4;
+    ry: 4;
+}
+
+.node text {
+    font-size: 11px;
+    fill: var(--vscode-foreground);
+    pointer-events: none;
+}
+
+.node.highlight rect {
+    stroke: var(--vscode-editorWarning-foreground);
+    stroke-width: 2;
+}
+
+.node.dim {
+    opacity: 0.35;
+}
+
+#emptyState {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    color: var(--vscode-descriptionForeground);
+    font-size: 13px;
+    pointer-events: none;
+}

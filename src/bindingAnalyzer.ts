@@ -15,6 +15,7 @@ export interface BindingInfo {
     qualifier?: string;    // Qualifier 名稱
     isMultibinding?: boolean; // 是否為 Multibinding
     methodName?: string;    // 方法名稱（用於 @Provides/@Binds）
+    dependencies?: string[]; // 依賴的參數類型（用於圖形關係）
 }
 
 /**
@@ -35,6 +36,7 @@ export interface InjectConstructorInfo {
     packageName: string;
     filePath: string;
     line: number;
+    dependencies?: string[];
 }
 
 /**
@@ -77,7 +79,7 @@ export interface MapKeyInfo {
  * 分析 @Provides、@Binds、@Inject constructor
  */
 export class BindingAnalyzer {
-    constructor(private workspaceRoot: string) {}
+    constructor(private workspaceRoot: string) { }
 
     /**
      * 分析 Module 中的 @Provides 和 @Binds 方法
@@ -88,7 +90,7 @@ export class BindingAnalyzer {
         }
 
         const content = fs.readFileSync(modulePath, 'utf-8');
-        
+
         // 檢查是否為 Dagger Module
         if (!this.isDaggerModule(content)) {
             return null;
@@ -114,7 +116,7 @@ export class BindingAnalyzer {
     private analyzeModuleWithAST(cst: any, modulePath: string, content: string): ModuleInfo | null {
         const packageName = JavaParserWrapper.extractPackageName(cst);
         const className = JavaParserWrapper.extractClassName(cst);
-        
+
         if (!className) {
             return null;
         }
@@ -124,11 +126,11 @@ export class BindingAnalyzer {
 
         // 提取類別中的方法
         const methods = this.extractClassMethods(cst);
-        
+
         for (const method of methods) {
             // 檢查方法是否有 @Provides 或 @Binds 註解
             const annotations = this.extractMethodAnnotations(cst, method.node);
-            
+
             if (annotations.includes('Provides') || annotations.some(a => a.endsWith('.Provides'))) {
                 const binding = this.createBindingFromMethod(
                     method.node,
@@ -179,36 +181,100 @@ export class BindingAnalyzer {
         const moduleName = classMatch[1];
         const bindings: BindingInfo[] = [];
         const lines = content.split('\n');
-        
+
         // 分析 @Provides 方法
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
-            
+
             // 尋找 @Provides 註解
             if (line.includes('@Provides')) {
-                const isMultibinding = line.includes('@IntoSet') || 
-                                      line.includes('@IntoMap') ||
-                                      line.includes('@ElementsIntoSet') ||
-                                      line.includes('@Multibinds');
-                
+                let isMultibinding = line.includes('@IntoSet') ||
+                    line.includes('@IntoMap') ||
+                    line.includes('@ElementsIntoSet') ||
+                    line.includes('@Multibinds');
+
+                if (!isMultibinding) {
+                    // Check backwards
+                    for (let j = i - 1; j >= Math.max(0, i - 10); j--) {
+                        const prevLine = lines[j].trim();
+                        if (prevLine === '' || prevLine.startsWith('//')) continue;
+                        if (prevLine.includes('}') || prevLine.includes(';')) break;
+
+                        if (prevLine.includes('@IntoSet') ||
+                            prevLine.includes('@IntoMap') ||
+                            prevLine.includes('@ElementsIntoSet') ||
+                            prevLine.includes('@Multibinds')) {
+                            isMultibinding = true;
+                            break;
+                        }
+                    }
+                    // Check forwards (peek next few lines)
+                    if (!isMultibinding) {
+                        for (let j = i + 1; j < Math.min(i + 10, lines.length); j++) {
+                            const nextLine = lines[j].trim();
+                            if (nextLine === '' || nextLine.startsWith('//')) continue;
+                            if (nextLine.includes(';') || nextLine.includes('{')) break; // Method found
+
+                            if (nextLine.includes('@IntoSet') ||
+                                nextLine.includes('@IntoMap') ||
+                                nextLine.includes('@ElementsIntoSet') ||
+                                nextLine.includes('@Multibinds')) {
+                                isMultibinding = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+
                 let scope: string | undefined;
                 const scopeMatch = line.match(/@(\w+Scope|Singleton)/);
                 if (scopeMatch) {
                     scope = scopeMatch[1];
                 }
-                
+
+                // 提取 Qualifier
                 let qualifier: string | undefined;
-                const qualifierMatch = line.match(/@(\w+)\s*\(/);
-                if (qualifierMatch && !qualifierMatch[1].includes('Provides')) {
-                    qualifier = qualifierMatch[1];
+                // 尋找可能的 Qualifier 註解
+                for (let j = i; j >= Math.max(0, i - 5); j--) { // 向上搜尋註解
+                    const prevLine = lines[j].trim();
+                    const annotationMatch = prevLine.match(/@(\w+)(?:\s*\(.*?\))?/);
+                    if (annotationMatch) {
+                        const annotationName = annotationMatch[1];
+                        if (annotationName !== 'Provides' &&
+                            annotationName !== 'Binds' &&
+                            annotationName !== 'Singleton' &&
+                            !annotationName.endsWith('Scope') &&
+                            !annotationName.startsWith('Into') &&
+                            annotationName !== 'Multibinds' &&
+                            annotationName !== 'ElementsIntoSet') {
+
+                            // 簡單判斷：如果是上方緊鄰的註解，視為 Qualifier
+                            qualifier = annotationName;
+                        }
+                    }
+                    if (prevLine.includes('@Provides') || prevLine.includes('@Binds')) {
+                        if (j !== i) break;
+                    }
                 }
-                
+
+                const inlineMatch = line.match(/@(\w+)\s*(?:\([^)]*\))?/g);
+                if (inlineMatch) {
+                    for (const match of inlineMatch) {
+                        const name = match.replace(/@|\s|\(.*/g, '');
+                        if (name !== 'Provides' && name !== 'Binds' && name !== 'Singleton' &&
+                            !name.endsWith('Scope') && !name.startsWith('Into') && name !== 'Multibinds') {
+                            qualifier = name;
+                        }
+                    }
+                }
+
                 for (let j = i; j < Math.min(i + 10, lines.length); j++) {
-                    const methodMatch = lines[j].match(/(\w+(?:<[^>]+>)?(?:\s*\[\])?)\s+(\w+)\s*\([^)]*\)/);
+                    const methodMatch = lines[j].match(/(\w+(?:<[^>]+>)?(?:\s*\[\])?)\s+(\w+)\s*\(([^)]*)\)/);
                     if (methodMatch) {
                         const returnType = methodMatch[1].trim();
                         const methodName = methodMatch[2];
-                        
+                        const dependencies = this.extractParameterTypesFromSignature(methodMatch[3] || '');
+
                         const binding: BindingInfo = {
                             type: returnType,
                             providedBy: 'provides',
@@ -218,7 +284,8 @@ export class BindingAnalyzer {
                             moduleName,
                             qualifier,
                             isMultibinding,
-                            methodName
+                            methodName,
+                            dependencies
                         };
                         bindings.push(binding);
                         break;
@@ -228,28 +295,89 @@ export class BindingAnalyzer {
 
             // 尋找 @Binds 方法
             if (line.includes('@Binds')) {
-                const isMultibinding = line.includes('@IntoSet') || 
-                                      line.includes('@IntoMap') ||
-                                      line.includes('@ElementsIntoSet');
-                
+                let isMultibinding = line.includes('@IntoSet') ||
+                    line.includes('@IntoMap') ||
+                    line.includes('@ElementsIntoSet') ||
+                    line.includes('@Multibinds');
+
+                if (!isMultibinding) {
+                    // Check backwards
+                    for (let j = i - 1; j >= Math.max(0, i - 10); j--) {
+                        const prevLine = lines[j].trim();
+                        if (prevLine === '' || prevLine.startsWith('//')) continue;
+                        if (prevLine.includes('}') || prevLine.includes(';')) break;
+
+                        if (prevLine.includes('@IntoSet') ||
+                            prevLine.includes('@IntoMap') ||
+                            prevLine.includes('@ElementsIntoSet') ||
+                            prevLine.includes('@Multibinds')) {
+                            isMultibinding = true;
+                            break;
+                        }
+                    }
+                    // Check forwards (peek next few lines)
+                    if (!isMultibinding) {
+                        for (let j = i + 1; j < Math.min(i + 10, lines.length); j++) {
+                            const nextLine = lines[j].trim();
+                            if (nextLine === '' || nextLine.startsWith('//')) continue;
+                            if (nextLine.includes(';') || nextLine.includes('{')) break; // Method found
+
+                            if (nextLine.includes('@IntoSet') ||
+                                nextLine.includes('@IntoMap') ||
+                                nextLine.includes('@ElementsIntoSet') ||
+                                nextLine.includes('@Multibinds')) {
+                                isMultibinding = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+
                 let scope: string | undefined;
                 const scopeMatch = line.match(/@(\w+Scope|Singleton)/);
                 if (scopeMatch) {
                     scope = scopeMatch[1];
                 }
-                
+
+                // 提取 Qualifier
                 let qualifier: string | undefined;
-                const qualifierMatch = line.match(/@(\w+)\s*\(/);
-                if (qualifierMatch && !qualifierMatch[1].includes('Binds')) {
-                    qualifier = qualifierMatch[1];
+                const inlineMatch = line.match(/@(\w+)\s*(?:\([^)]*\))?/g);
+                if (inlineMatch) {
+                    for (const match of inlineMatch) {
+                        const name = match.replace(/@|\s|\(.*/g, '');
+                        if (name !== 'Provides' && name !== 'Binds' && name !== 'Singleton' &&
+                            !name.endsWith('Scope') && !name.startsWith('Into') && name !== 'Multibinds' && name !== 'ElementsIntoSet') {
+                            qualifier = name;
+                        }
+                    }
                 }
-                
+
+                if (!qualifier) {
+                    for (let j = i - 1; j >= Math.max(0, i - 5); j--) {
+                        const prevLine = lines[j].trim();
+                        if (prevLine === '' || prevLine.startsWith('//')) continue;
+                        if (prevLine.includes('}')) break;
+
+                        const annotationMatches = prevLine.match(/@(\w+)(?:\s*\(.*?\))?/g);
+                        if (annotationMatches) {
+                            for (const match of annotationMatches) {
+                                const name = match.replace(/@|\s|\(.*/g, '');
+                                if (name !== 'Provides' && name !== 'Binds' && name !== 'Singleton' &&
+                                    !name.endsWith('Scope') && !name.startsWith('Into') && name !== 'Multibinds' && name !== 'ElementsIntoSet') {
+                                    qualifier = name;
+                                }
+                            }
+                        }
+                    }
+                }
+
                 for (let j = i; j < Math.min(i + 10, lines.length); j++) {
-                    const methodMatch = lines[j].match(/(\w+(?:<[^>]+>)?(?:\s*\[\])?)\s+(\w+)\s*\([^)]*\)/);
+                    const methodMatch = lines[j].match(/(\w+(?:<[^>]+>)?(?:\s*\[\])?)\s+(\w+)\s*\(([^)]*)\)/);
                     if (methodMatch) {
                         const returnType = methodMatch[1].trim();
                         const methodName = methodMatch[2];
-                        
+                        const dependencies = this.extractParameterTypesFromSignature(methodMatch[3] || '');
+
                         const binding: BindingInfo = {
                             type: returnType,
                             providedBy: 'binds',
@@ -259,7 +387,8 @@ export class BindingAnalyzer {
                             moduleName,
                             qualifier,
                             isMultibinding,
-                            methodName
+                            methodName,
+                            dependencies
                         };
                         bindings.push(binding);
                         break;
@@ -281,7 +410,7 @@ export class BindingAnalyzer {
      */
     private extractClassMethods(cst: any): Array<{ name: string; returnType: string; node: any; line?: number }> {
         const methods: Array<{ name: string; returnType: string; node: any; line?: number }> = [];
-        
+
         if (!cst || !cst.children) {
             return methods;
         }
@@ -480,6 +609,10 @@ export class BindingAnalyzer {
         const returnType = result && result.length > 0
             ? JavaParserWrapper.typeToString(result[0])
             : 'void';
+        const formalParameterList = methodDeclaratorNodeTyped.children?.formalParameterList;
+        const dependencies = formalParameterList && formalParameterList.length > 0
+            ? JavaParserWrapper.extractParameterTypes(formalParameterList[0])
+            : [];
 
         // 提取 Scope
         let scope: string | undefined;
@@ -498,9 +631,9 @@ export class BindingAnalyzer {
         // 提取 Qualifier
         let qualifier: string | undefined;
         for (const annotation of annotations) {
-            if (annotation !== 'Provides' && 
-                annotation !== 'Binds' && 
-                !annotation.endsWith('.Provides') && 
+            if (annotation !== 'Provides' &&
+                annotation !== 'Binds' &&
+                !annotation.endsWith('.Provides') &&
                 !annotation.endsWith('.Binds') &&
                 annotation !== 'Singleton' &&
                 !annotation.endsWith('.Singleton') &&
@@ -516,16 +649,16 @@ export class BindingAnalyzer {
         }
 
         // 檢查是否為 Multibinding
-        const isMultibinding = annotations.some(a => 
-            a.includes('IntoSet') || 
-            a.includes('IntoMap') || 
+        const isMultibinding = annotations.some(a =>
+            a.includes('IntoSet') ||
+            a.includes('IntoMap') ||
             a.includes('ElementsIntoSet') ||
             a.includes('Multibinds')
         );
 
         // 獲取行號（CST 行號從 1 開始，轉換為 0-based）
-        const line = methodNode.location?.startLine 
-            ? methodNode.location.startLine - 1 
+        const line = methodNode.location?.startLine
+            ? methodNode.location.startLine - 1
             : 0;
 
         return {
@@ -537,7 +670,8 @@ export class BindingAnalyzer {
             moduleName,
             qualifier,
             isMultibinding,
-            methodName
+            methodName,
+            dependencies
         };
     }
 
@@ -553,11 +687,12 @@ export class BindingAnalyzer {
         const constructors: InjectConstructorInfo[] = [];
 
         // 檢查是否有 @Inject constructor（支援多種格式）
-        const injectConstructorRegex = /@Inject\s+(?:public\s+)?(\w+)\s*\(/g;
+        const injectConstructorRegex = /@Inject[\s\S]*?(?:public\s+)?(\w+)\s*\(([^)]*)\)/g;
         let match;
 
         while ((match = injectConstructorRegex.exec(content)) !== null) {
             const className = match[1];
+            const params = match[2] || '';
             const packageMatch = content.match(/^package\s+([\w.]+)\s*;/m);
             const packageName = packageMatch ? packageMatch[1] : '';
 
@@ -565,11 +700,14 @@ export class BindingAnalyzer {
             const lines = content.substring(0, match.index).split('\n');
             const line = lines.length - 1;
 
+            const dependencies = this.extractParameterTypesFromSignature(params);
+
             constructors.push({
                 className,
                 packageName,
                 filePath: classPath,
-                line
+                line,
+                dependencies
             });
         }
 
@@ -597,7 +735,7 @@ export class BindingAnalyzer {
         // 尋找 @Inject 欄位
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
-            
+
             if (line.includes('@Inject')) {
                 // 尋找欄位定義（可能在下一行或幾行內）
                 for (let j = i; j < Math.min(i + 5, lines.length); j++) {
@@ -606,14 +744,14 @@ export class BindingAnalyzer {
                     if (fieldMatch) {
                         const fieldType = fieldMatch[1].trim();
                         const fieldName = fieldMatch[2];
-                        
+
                         // 提取 Qualifier（在 @Inject 註解行）
                         let qualifier: string | undefined;
                         const qualifierMatch = line.match(/@(\w+)\s*(?:\([^)]*\))?/);
                         if (qualifierMatch && qualifierMatch[1] !== 'Inject') {
                             qualifier = qualifierMatch[1];
                         }
-                        
+
                         fields.push({
                             fieldName,
                             fieldType,
@@ -637,13 +775,13 @@ export class BindingAnalyzer {
      */
     async findBindingForType(typeName: string, workspaceRoot?: string): Promise<BindingInfo | null> {
         const root = workspaceRoot || this.workspaceRoot;
-        
+
         // 先嘗試在 constructor injection 中尋找
         const javaFiles = await this.findJavaFilesRecursive(root);
-        
+
         for (const filePath of javaFiles) {
             const content = fs.readFileSync(filePath, 'utf-8');
-            
+
             // 檢查類別名稱是否匹配
             const classMatch = content.match(/public\s+(?:abstract\s+)?class\s+(\w+)/);
             if (classMatch && classMatch[1] === this.extractSimpleName(typeName)) {
@@ -652,30 +790,31 @@ export class BindingAnalyzer {
                 if (constructors.length > 0) {
                     const packageMatch = content.match(/^package\s+([\w.]+)\s*;/m);
                     const packageName = packageMatch ? packageMatch[1] : '';
-                    
+
                     return {
                         type: typeName,
                         providedBy: 'constructor',
                         location: filePath,
-                        line: constructors[0].line
+                        line: constructors[0].line,
+                        dependencies: constructors[0].dependencies || []
                     };
                 }
             }
         }
-        
+
         // 在 Modules 中尋找 @Provides 和 @Binds
         for (const filePath of javaFiles) {
             const moduleInfo = await this.analyzeModule(filePath);
             if (moduleInfo) {
                 for (const binding of moduleInfo.bindings) {
-                    if (binding.type === typeName || 
+                    if (binding.type === typeName ||
                         this.extractSimpleName(binding.type) === this.extractSimpleName(typeName)) {
                         return binding;
                     }
                 }
             }
         }
-        
+
         return null;
     }
 
@@ -688,22 +827,87 @@ export class BindingAnalyzer {
     }
 
     /**
+     * 從方法簽章的參數列表中提取參數類型
+     */
+    private extractParameterTypesFromSignature(paramList: string): string[] {
+        const params = this.splitParameters(paramList);
+        const types: string[] = [];
+
+        for (const param of params) {
+            const cleaned = param
+                .replace(/@\w+(?:\([^)]*\))?/g, '')
+                .replace(/\bfinal\b/g, '')
+                .replace(/\s+/g, ' ')
+                .trim();
+
+            if (!cleaned) {
+                continue;
+            }
+
+            const tokens = cleaned.split(' ');
+            if (tokens.length === 1) {
+                types.push(tokens[0]);
+            } else {
+                const typeTokens = tokens.slice(0, -1);
+                types.push(typeTokens.join(' '));
+            }
+        }
+
+        return types.filter(Boolean);
+    }
+
+    /**
+     * 以泛型深度分隔參數（避免拆到 Map<K, V>）
+     */
+    private splitParameters(paramList: string): string[] {
+        const params: string[] = [];
+        if (!paramList || !paramList.trim()) {
+            return params;
+        }
+
+        let current = '';
+        let depth = 0;
+
+        for (let i = 0; i < paramList.length; i++) {
+            const ch = paramList[i];
+            if (ch === '<') {
+                depth++;
+            } else if (ch === '>') {
+                depth = Math.max(0, depth - 1);
+            } else if (ch === ',' && depth === 0) {
+                params.push(current.trim());
+                current = '';
+                continue;
+            }
+            current += ch;
+        }
+
+        if (current.trim()) {
+            params.push(current.trim());
+        }
+
+        return params;
+    }
+
+    /**
      * 遞迴尋找所有 Java 檔案
      */
     private async findJavaFilesRecursive(dir: string): Promise<string[]> {
         const javaFiles: string[] = [];
-        
+
         try {
             const entries = fs.readdirSync(dir, { withFileTypes: true });
-            
+
             for (const entry of entries) {
                 const fullPath = path.join(dir, entry.name);
-                
-                if (entry.isDirectory() && 
-                    !entry.name.startsWith('.') && 
+
+                if (entry.isDirectory() &&
+                    !entry.name.startsWith('.') &&
                     entry.name !== 'node_modules' &&
                     entry.name !== 'build' &&
                     entry.name !== 'bin' &&
+                    entry.name !== 'target' &&
+                    entry.name !== 'generated' &&
                     entry.name !== 'out') {
                     const subFiles = await this.findJavaFilesRecursive(fullPath);
                     javaFiles.push(...subFiles);
@@ -714,7 +918,7 @@ export class BindingAnalyzer {
         } catch (error) {
             // 忽略錯誤
         }
-        
+
         return javaFiles;
     }
 
@@ -729,8 +933,8 @@ export class BindingAnalyzer {
 
         // 檢查是否有 dagger.Module 的 import
         return content.includes('import dagger.Module') ||
-               content.includes('import dagger.*') ||
-               content.includes('@dagger.Module');
+            content.includes('import dagger.*') ||
+            content.includes('@dagger.Module');
     }
 
     /**
@@ -814,4 +1018,44 @@ export class BindingAnalyzer {
 
         return null;
     }
+
+    /**
+     * 查找是否有 @Inject constructor 提供指定类型
+     * @param typeName 类型名称
+     * @param searchDirectories 要搜索的目录列表（默认只搜索 workspaceRoot）
+     */
+    async findInjectConstructor(typeName: string, searchDirectories?: string[]): Promise<boolean> {
+        const simpleName = typeName.split('.').pop() || typeName;
+        const directoriesToSearch = searchDirectories || [this.workspaceRoot];
+
+        // 收集所有目录中的 Java 文件
+        let javaFiles: string[] = [];
+        for (const dir of directoriesToSearch) {
+            if (fs.existsSync(dir)) {
+                const files = await this.findJavaFilesRecursive(dir);
+                javaFiles.push(...files);
+            }
+        }
+
+        for (const filePath of javaFiles) {
+            const content = fs.readFileSync(filePath, 'utf-8');
+
+            // 检查是否包含该类型
+            if (!content.includes(simpleName) && !content.includes(typeName)) {
+                continue;
+            }
+
+            // 检查是否有 @Inject constructor
+            const injectConstructors = await this.analyzeInjectConstructors(filePath);
+            for (const constructor of injectConstructors) {
+                if (constructor.className === simpleName ||
+                    `${constructor.packageName}.${constructor.className}` === typeName) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
 }

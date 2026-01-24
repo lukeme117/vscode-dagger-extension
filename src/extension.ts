@@ -16,26 +16,34 @@ import { StubCleaner } from './stubCleaner';
 import { DaggerHoverProvider } from './hoverProvider';
 import { DaggerInjectDefinitionProvider } from './injectDefinitionProvider';
 import { DaggerTreeViewProvider } from './daggerTreeViewProvider';
+import { DaggerGraphBuilder } from './daggerGraphBuilder';
+import { DaggerGraphPanel } from './daggerGraphPanel';
 import { HiltSupport } from './hiltSupport';
 import { BoilerplateGenerator } from './boilerplateGenerator';
 import { I18n } from './i18n';
+import { ModuleResolver } from './moduleResolver';
+import { AdvancedDiagnosticsProvider } from './advancedDiagnosticsProvider';
+import { DaggerCodeActionProvider } from './daggerCodeActionProvider';
 
 /**
  * VSCode 擴充功能主入口
  */
 export function activate(context: vscode.ExtensionContext) {
     console.log('[Dagger Extension] 開始激活擴展...');
-    
+
     // 初始化國際化系統（必須在最開始，並傳入 context 以監聽配置變更）
     I18n.initialize(context);
-    
+
     // 先註冊所有命令，確保即使後續出錯，命令也能被找到
     let treeViewProvider: DaggerTreeViewProvider | null = null;
     let scanner: DaggerComponentScanner | null = null;
     let generator: StubGenerator | null = null;
+    let graphBuilder: DaggerGraphBuilder | null = null;
+    let graphPanel: DaggerGraphPanel | null = null;
+    let moduleResolver: ModuleResolver | null = null;
     let stubDirectory: string = '';
     let workspaceRoot: string = '';
-    
+
     // 註冊 refreshTree 命令 - 必須在最開始就註冊
     console.log('[Dagger Extension] 註冊 refreshTree 命令...');
     const refreshTreeCommand = vscode.commands.registerCommand(
@@ -59,13 +67,229 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(refreshTreeCommand);
     console.log('[Dagger Extension] refreshTree 命令已註冊');
 
+    const openGraphCommand = vscode.commands.registerCommand(
+        'daggerStubGenerator.openGraph',
+        async () => {
+            if (!graphPanel) {
+                vscode.window.showWarningMessage(I18n.t('extension.disabled'));
+                return;
+            }
+            await graphPanel.open();
+        }
+    );
+    context.subscriptions.push(openGraphCommand);
+
+    const refreshGraphCommand = vscode.commands.registerCommand(
+        'daggerStubGenerator.refreshGraph',
+        async () => {
+            if (!graphPanel) {
+                vscode.window.showWarningMessage(I18n.t('extension.disabled'));
+                return;
+            }
+            await graphPanel.refresh(true);
+        }
+    );
+    context.subscriptions.push(refreshGraphCommand);
+
+    const openLocationCommand = vscode.commands.registerCommand(
+        'daggerStubGenerator.openLocation',
+        async (filePath: string, line: number = 0) => {
+            if (!filePath) {
+                return;
+            }
+            try {
+                const uri = vscode.Uri.file(filePath);
+                const document = await vscode.workspace.openTextDocument(uri);
+                const editor = await vscode.window.showTextDocument(document);
+                const safeLine = Math.max(0, Math.min(line, document.lineCount - 1));
+                const position = new vscode.Position(safeLine, 0);
+                editor.selection = new vscode.Selection(position, position);
+                editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenter);
+            } catch (error) {
+                console.error('Open location failed:', error);
+            }
+        }
+    );
+    context.subscriptions.push(openLocationCommand);
+
+    // 註冊 TreeView 搜索和篩選命令
+    const searchTreeCommand = vscode.commands.registerCommand(
+        'daggerStubGenerator.searchTree',
+        async () => {
+            if (!treeViewProvider) {
+                vscode.window.showWarningMessage(I18n.t('extension.disabled'));
+                return;
+            }
+            const searchText = await vscode.window.showInputBox({
+                prompt: I18n.t('treeView.searchPrompt'),
+                placeHolder: I18n.t('treeView.searchPlaceholder'),
+                value: treeViewProvider.getFilter().searchText
+            });
+            if (searchText !== undefined) {
+                treeViewProvider.setFilter({ searchText });
+            }
+        }
+    );
+    context.subscriptions.push(searchTreeCommand);
+
+    const filterByScopeCommand = vscode.commands.registerCommand(
+        'daggerStubGenerator.filterByScope',
+        async () => {
+            if (!treeViewProvider) {
+                return;
+            }
+            const currentFilter = treeViewProvider.getFilter();
+            const scopeOptions = [
+                { label: I18n.t('treeView.filter.allScopes'), value: null },
+                { label: I18n.t('treeView.filter.singletonOnly'), value: 'Singleton' },
+                { label: I18n.t('treeView.filter.noScopeOnly'), value: 'None' }
+            ];
+            const selected = await vscode.window.showQuickPick(scopeOptions, {
+                placeHolder: I18n.t('treeView.filter.scopePlaceholder')
+            });
+            if (selected) {
+                treeViewProvider.setFilter({ filterByScope: selected.value });
+            }
+        }
+    );
+    context.subscriptions.push(filterByScopeCommand);
+
+    const toggleHiltFilterCommand = vscode.commands.registerCommand(
+        'daggerStubGenerator.toggleHiltFilter',
+        () => {
+            if (!treeViewProvider) {
+                return;
+            }
+            const currentFilter = treeViewProvider.getFilter();
+            treeViewProvider.setFilter({ showHiltOnly: !currentFilter.showHiltOnly });
+        }
+    );
+    context.subscriptions.push(toggleHiltFilterCommand);
+
+    const toggleProblemsFilterCommand = vscode.commands.registerCommand(
+        'daggerStubGenerator.toggleProblemsFilter',
+        () => {
+            if (!treeViewProvider) {
+                return;
+            }
+            const currentFilter = treeViewProvider.getFilter();
+            treeViewProvider.setFilter({ showProblemsOnly: !currentFilter.showProblemsOnly });
+        }
+    );
+    context.subscriptions.push(toggleProblemsFilterCommand);
+
+    // 篩選選項下拉選單
+    const filterOptionsCommand = vscode.commands.registerCommand(
+        'daggerStubGenerator.filterOptions',
+        async () => {
+            if (!treeViewProvider) {
+                vscode.window.showWarningMessage(I18n.t('extension.disabled'));
+                return;
+            }
+            const currentFilter = treeViewProvider.getFilter();
+            const hiltLabel = currentFilter.showHiltOnly
+                ? `$(check) ${I18n.t('treeView.filter.hiltOnly')}`
+                : `$(circle-outline) ${I18n.t('treeView.filter.hiltOnly')}`;
+            const problemsLabel = currentFilter.showProblemsOnly
+                ? `$(check) ${I18n.t('treeView.filter.problemsOnly')}`
+                : `$(circle-outline) ${I18n.t('treeView.filter.problemsOnly')}`;
+
+            const options = [
+                {
+                    label: hiltLabel,
+                    id: 'hilt',
+                    picked: currentFilter.showHiltOnly
+                },
+                {
+                    label: problemsLabel,
+                    id: 'problems',
+                    picked: currentFilter.showProblemsOnly
+                }
+            ];
+
+            const selected = await vscode.window.showQuickPick(options, {
+                placeHolder: I18n.t('treeView.filter.optionsPlaceholder'),
+                canPickMany: true
+            });
+
+            if (selected !== undefined) {
+                const hiltSelected = selected.some(s => s.id === 'hilt');
+                const problemsSelected = selected.some(s => s.id === 'problems');
+                treeViewProvider.setFilter({
+                    showHiltOnly: hiltSelected,
+                    showProblemsOnly: problemsSelected
+                });
+            }
+        }
+    );
+    context.subscriptions.push(filterOptionsCommand);
+
+    // 刷新選項下拉選單
+    const refreshOptionsCommand = vscode.commands.registerCommand(
+        'daggerStubGenerator.refreshOptions',
+        async () => {
+            const options = [
+                {
+                    label: I18n.t('treeView.refresh.tree'),
+                    id: 'tree',
+                    description: I18n.t('treeView.refresh.treeDescription')
+                },
+                {
+                    label: I18n.t('treeView.refresh.graph'),
+                    id: 'graph',
+                    description: I18n.t('treeView.refresh.graphDescription')
+                }
+            ];
+
+            const selected = await vscode.window.showQuickPick(options, {
+                placeHolder: I18n.t('treeView.refresh.placeholder')
+            });
+
+            if (selected) {
+                if (selected.id === 'tree') {
+                    if (treeViewProvider) {
+                        await treeViewProvider.refresh(true);
+                    } else {
+                        vscode.window.showWarningMessage(I18n.t('extension.disabled'));
+                    }
+                } else if (selected.id === 'graph') {
+                    if (graphPanel) {
+                        await graphPanel.refresh(true);
+                    } else {
+                        vscode.window.showWarningMessage(I18n.t('extension.disabled'));
+                    }
+                }
+            }
+        }
+    );
+    context.subscriptions.push(refreshOptionsCommand);
+
+    const clearFiltersCommand = vscode.commands.registerCommand(
+        'daggerStubGenerator.clearFilters',
+        () => {
+            if (!treeViewProvider) {
+                return;
+            }
+            treeViewProvider.setFilter({
+                searchText: '',
+                filterByModule: false,
+                filterByType: false,
+                filterByScope: null,
+                showHiltOnly: false,
+                showProblemsOnly: false
+            });
+            vscode.window.showInformationMessage(I18n.t('treeView.filter.cleared'));
+        }
+    );
+    context.subscriptions.push(clearFiltersCommand);
+
     try {
-        
+
         console.log('[Dagger Extension]', I18n.t('extension.activated'));
 
         const config = vscode.workspace.getConfiguration('daggerStubGenerator');
         const enabled = config.get<boolean>('enabled', true);
-        
+
         if (!enabled) {
             console.log('[Dagger Extension]', I18n.t('extension.disabled'));
             return;
@@ -79,7 +303,7 @@ export function activate(context: vscode.ExtensionContext) {
 
         workspaceRoot = workspaceFolders[0].uri.fsPath;
         stubDirectory = path.join(workspaceRoot, config.get<string>('stubDirectory', '.dagger-stubs'));
-        
+
         // 確保存根目錄存在
         if (!fs.existsSync(stubDirectory)) {
             fs.mkdirSync(stubDirectory, { recursive: true });
@@ -89,7 +313,9 @@ export function activate(context: vscode.ExtensionContext) {
         generator = new StubGenerator(stubDirectory, workspaceRoot);
         const watcher = new FileWatcher(workspaceRoot, config.get<string>('watchPattern', '**/*Component.java'));
         const bindingAnalyzer = new BindingAnalyzer(workspaceRoot);
-        
+        moduleResolver = new ModuleResolver(workspaceRoot);
+        graphBuilder = new DaggerGraphBuilder(scanner, bindingAnalyzer, moduleResolver, workspaceRoot);
+
         // Component 註冊表和驗證器
         const componentRegistry = new ComponentRegistry(stubDirectory);
         const stubValidator = new StubValidator(componentRegistry);
@@ -101,13 +327,24 @@ export function activate(context: vscode.ExtensionContext) {
         const definitionProvider = new DaggerDefinitionProvider(scanner);
         const codeLensProvider = new DaggerCodeLensProvider(scanner);
         const diagnosticsProvider = new DaggerDiagnosticsProvider(workspaceRoot);
-        
+
         // 新增的提供者
         const hoverProvider = new DaggerHoverProvider(bindingAnalyzer, workspaceRoot);
         const injectDefinitionProvider = new DaggerInjectDefinitionProvider(bindingAnalyzer);
-        treeViewProvider = new DaggerTreeViewProvider(scanner, bindingAnalyzer);
         const hiltSupport = new HiltSupport(workspaceRoot);
+        treeViewProvider = new DaggerTreeViewProvider(scanner, bindingAnalyzer, moduleResolver, hiltSupport);
+        graphPanel = new DaggerGraphPanel(context, graphBuilder);
         const boilerplateGenerator = new BoilerplateGenerator(workspaceRoot);
+
+        // 高级诊断和 CodeAction 提供者
+        const advancedDiagnosticsProvider = new AdvancedDiagnosticsProvider(
+            workspaceRoot,
+            stubDirectory,
+            scanner,
+            bindingAnalyzer,
+            moduleResolver
+        );
+        const codeActionProvider = new DaggerCodeActionProvider(workspaceRoot, moduleResolver!);
 
         /**
          * 掃描並生成所有存根
@@ -115,7 +352,7 @@ export function activate(context: vscode.ExtensionContext) {
         async function generateAllStubs(forceRegenerate: boolean = false) {
             try {
                 vscode.window.setStatusBarMessage(I18n.t('extension.scanning'), 2000);
-                
+
                 let components: any[];
                 let generatedCount = 0;
 
@@ -127,7 +364,7 @@ export function activate(context: vscode.ExtensionContext) {
                 } else {
                     // 正常生成流程
                     components = await scanner!.scan();
-                    
+
                     if (components.length === 0) {
                         vscode.window.showInformationMessage(I18n.t('extension.noComponents'));
                         return;
@@ -191,6 +428,10 @@ export function activate(context: vscode.ExtensionContext) {
                 // 驗證所有存根
                 await stubValidator.validateStubs();
 
+                if (graphPanel) {
+                    await graphPanel.refresh(true);
+                }
+
                 if (generatedCount > 0) {
                     vscode.window.showInformationMessage(
                         I18n.t('extension.generated', { count: generatedCount })
@@ -208,23 +449,27 @@ export function activate(context: vscode.ExtensionContext) {
          */
         async function reloadProject() {
             vscode.window.setStatusBarMessage(I18n.t('extension.reloading'), 3000);
-            
+
             // 清除所有映射
             componentRegistry.clear();
-            
+
             // 強制重新生成
             await generateAllStubs(true);
-            
+
             // 刷新所有提供者
             await completionProvider.refreshComponents();
             await definitionProvider.refreshComponents();
             await codeLensProvider.refreshComponents();
-            
+
             // 刷新 TreeView
             if (treeViewProvider) {
                 await treeViewProvider.refresh(true);
             }
-            
+
+            if (graphPanel) {
+                await graphPanel.refresh(true);
+            }
+
             vscode.window.setStatusBarMessage(I18n.t('extension.reloaded'), 2000);
         }
 
@@ -266,158 +511,200 @@ export function activate(context: vscode.ExtensionContext) {
         // 註冊新的命令
         const createComponentCommand = vscode.commands.registerCommand(
             'daggerStubGenerator.createComponent',
-        async (uri?: vscode.Uri) => {
-            const interfaceName = await vscode.window.showInputBox({
-                prompt: I18n.t('input.componentName'),
-                placeHolder: I18n.t('input.componentNamePlaceholder')
-            });
+            async (uri?: vscode.Uri) => {
+                const interfaceName = await vscode.window.showInputBox({
+                    prompt: I18n.t('input.componentName'),
+                    placeHolder: I18n.t('input.componentNamePlaceholder')
+                });
 
-            if (!interfaceName) {
-                return;
-            }
-
-            // 獲取套件名稱
-            let packageName = '';
-            if (uri) {
-                const document = await vscode.workspace.openTextDocument(uri);
-                packageName = boilerplateGenerator.extractPackageName(document);
-            } else {
-                const activeEditor = vscode.window.activeTextEditor;
-                if (activeEditor) {
-                    packageName = boilerplateGenerator.extractPackageName(activeEditor.document);
+                if (!interfaceName) {
+                    return;
                 }
-            }
 
-            if (!packageName) {
-                packageName = await vscode.window.showInputBox({
-                    prompt: I18n.t('input.packageName'),
-                    placeHolder: I18n.t('input.packageNamePlaceholder')
-                }) || '';
-            }
-
-            const boilerplate = boilerplateGenerator.generateComponent(interfaceName, packageName);
-            
-            // 確定檔案路徑
-            let filePath: string;
-            if (uri) {
-                filePath = path.join(path.dirname(uri.fsPath), `${interfaceName}.java`);
-            } else {
-                const activeEditor = vscode.window.activeTextEditor;
-                if (activeEditor) {
-                    filePath = path.join(path.dirname(activeEditor.document.uri.fsPath), `${interfaceName}.java`);
+                // 獲取套件名稱
+                let packageName = '';
+                if (uri) {
+                    const document = await vscode.workspace.openTextDocument(uri);
+                    packageName = boilerplateGenerator.extractPackageName(document);
                 } else {
-                    filePath = path.join(workspaceRoot, 'src', 'main', 'java', ...packageName.split('.'), `${interfaceName}.java`);
+                    const activeEditor = vscode.window.activeTextEditor;
+                    if (activeEditor) {
+                        packageName = boilerplateGenerator.extractPackageName(activeEditor.document);
+                    }
                 }
-            }
 
-            await boilerplateGenerator.createFileWithBoilerplate(filePath, boilerplate);
-        }
-    );
+                if (!packageName) {
+                    packageName = await vscode.window.showInputBox({
+                        prompt: I18n.t('input.packageName'),
+                        placeHolder: I18n.t('input.packageNamePlaceholder')
+                    }) || '';
+                }
+
+                const boilerplate = boilerplateGenerator.generateComponent(interfaceName, packageName);
+
+                // 確定檔案路徑
+                let filePath: string;
+                if (uri) {
+                    filePath = path.join(path.dirname(uri.fsPath), `${interfaceName}.java`);
+                } else {
+                    const activeEditor = vscode.window.activeTextEditor;
+                    if (activeEditor) {
+                        filePath = path.join(path.dirname(activeEditor.document.uri.fsPath), `${interfaceName}.java`);
+                    } else {
+                        filePath = path.join(workspaceRoot, 'src', 'main', 'java', ...packageName.split('.'), `${interfaceName}.java`);
+                    }
+                }
+
+                await boilerplateGenerator.createFileWithBoilerplate(filePath, boilerplate);
+            }
+        );
 
         const createSubcomponentCommand = vscode.commands.registerCommand(
             'daggerStubGenerator.createSubcomponent',
-        async (uri?: vscode.Uri) => {
-            const interfaceName = await vscode.window.showInputBox({
-                prompt: I18n.t('input.subcomponentName'),
-                placeHolder: I18n.t('input.subcomponentNamePlaceholder')
-            });
+            async (uri?: vscode.Uri) => {
+                const interfaceName = await vscode.window.showInputBox({
+                    prompt: I18n.t('input.subcomponentName'),
+                    placeHolder: I18n.t('input.subcomponentNamePlaceholder')
+                });
 
-            if (!interfaceName) {
-                return;
-            }
-
-            let packageName = '';
-            if (uri) {
-                const document = await vscode.workspace.openTextDocument(uri);
-                packageName = boilerplateGenerator.extractPackageName(document);
-            } else {
-                const activeEditor = vscode.window.activeTextEditor;
-                if (activeEditor) {
-                    packageName = boilerplateGenerator.extractPackageName(activeEditor.document);
+                if (!interfaceName) {
+                    return;
                 }
-            }
 
-            if (!packageName) {
-                packageName = await vscode.window.showInputBox({
-                    prompt: I18n.t('input.packageName'),
-                    placeHolder: I18n.t('input.packageNamePlaceholder')
-                }) || '';
-            }
-
-            const boilerplate = boilerplateGenerator.generateSubcomponent(interfaceName, packageName);
-            
-            let filePath: string;
-            if (uri) {
-                filePath = path.join(path.dirname(uri.fsPath), `${interfaceName}.java`);
-            } else {
-                const activeEditor = vscode.window.activeTextEditor;
-                if (activeEditor) {
-                    filePath = path.join(path.dirname(activeEditor.document.uri.fsPath), `${interfaceName}.java`);
+                let packageName = '';
+                if (uri) {
+                    const document = await vscode.workspace.openTextDocument(uri);
+                    packageName = boilerplateGenerator.extractPackageName(document);
                 } else {
-                    filePath = path.join(workspaceRoot, 'src', 'main', 'java', ...packageName.split('.'), `${interfaceName}.java`);
+                    const activeEditor = vscode.window.activeTextEditor;
+                    if (activeEditor) {
+                        packageName = boilerplateGenerator.extractPackageName(activeEditor.document);
+                    }
                 }
-            }
 
-            await boilerplateGenerator.createFileWithBoilerplate(filePath, boilerplate);
-        }
-    );
+                if (!packageName) {
+                    packageName = await vscode.window.showInputBox({
+                        prompt: I18n.t('input.packageName'),
+                        placeHolder: I18n.t('input.packageNamePlaceholder')
+                    }) || '';
+                }
+
+                const boilerplate = boilerplateGenerator.generateSubcomponent(interfaceName, packageName);
+
+                let filePath: string;
+                if (uri) {
+                    filePath = path.join(path.dirname(uri.fsPath), `${interfaceName}.java`);
+                } else {
+                    const activeEditor = vscode.window.activeTextEditor;
+                    if (activeEditor) {
+                        filePath = path.join(path.dirname(activeEditor.document.uri.fsPath), `${interfaceName}.java`);
+                    } else {
+                        filePath = path.join(workspaceRoot, 'src', 'main', 'java', ...packageName.split('.'), `${interfaceName}.java`);
+                    }
+                }
+
+                await boilerplateGenerator.createFileWithBoilerplate(filePath, boilerplate);
+            }
+        );
+
+        // 註冊創建帶綁定的 Module 命令
+        const createModuleWithBindingCommand = vscode.commands.registerCommand(
+            'daggerStubGenerator.createModuleWithBinding',
+            async (typeName: string, simpleName: string, packageName: string) => {
+                const moduleName = `${simpleName}Module`;
+                const activeEditor = vscode.window.activeTextEditor;
+                let targetDir: string;
+
+                if (activeEditor) {
+                    targetDir = path.dirname(activeEditor.document.uri.fsPath);
+                } else {
+                    targetDir = path.join(workspaceRoot, 'src', 'main', 'java', ...packageName.split('.'));
+                }
+
+                const filePath = path.join(targetDir, `${moduleName}.java`);
+
+                // 生成 Module 代码
+                const providesMethod = `    @Provides
+    ${typeName} provide${simpleName}() {
+        // TODO: ${I18n.t('codeAction.implementLogic')}
+        return new ${simpleName}();
+    }`;
+
+                const moduleCode = `package ${packageName};
+
+import dagger.Module;
+import dagger.Provides;
+
+@Module
+public class ${moduleName} {
+${providesMethod}
+}
+`;
+
+                await boilerplateGenerator.createFileWithBoilerplate(filePath, moduleCode);
+                vscode.window.showInformationMessage(
+                    I18n.t('extension.generated', { count: 1 })
+                );
+            }
+        );
+        context.subscriptions.push(createModuleWithBindingCommand);
 
         const createModuleCommand = vscode.commands.registerCommand(
             'daggerStubGenerator.createModule',
-        async (uri?: vscode.Uri) => {
-            const className = await vscode.window.showInputBox({
-                prompt: I18n.t('input.moduleName'),
-                placeHolder: I18n.t('input.moduleNamePlaceholder')
-            });
+            async (uri?: vscode.Uri) => {
+                const className = await vscode.window.showInputBox({
+                    prompt: I18n.t('input.moduleName'),
+                    placeHolder: I18n.t('input.moduleNamePlaceholder')
+                });
 
-            if (!className) {
-                return;
-            }
-
-            let packageName = '';
-            if (uri) {
-                const document = await vscode.workspace.openTextDocument(uri);
-                packageName = boilerplateGenerator.extractPackageName(document);
-            } else {
-                const activeEditor = vscode.window.activeTextEditor;
-                if (activeEditor) {
-                    packageName = boilerplateGenerator.extractPackageName(activeEditor.document);
+                if (!className) {
+                    return;
                 }
-            }
 
-            if (!packageName) {
-                packageName = await vscode.window.showInputBox({
-                    prompt: I18n.t('input.packageName'),
-                    placeHolder: I18n.t('input.packageNamePlaceholder')
-                }) || '';
-            }
-
-            const boilerplate = boilerplateGenerator.generateModule(className, packageName);
-            
-            let filePath: string;
-            if (uri) {
-                filePath = path.join(path.dirname(uri.fsPath), `${className}.java`);
-            } else {
-                const activeEditor = vscode.window.activeTextEditor;
-                if (activeEditor) {
-                    filePath = path.join(path.dirname(activeEditor.document.uri.fsPath), `${className}.java`);
+                let packageName = '';
+                if (uri) {
+                    const document = await vscode.workspace.openTextDocument(uri);
+                    packageName = boilerplateGenerator.extractPackageName(document);
                 } else {
-                    filePath = path.join(workspaceRoot, 'src', 'main', 'java', ...packageName.split('.'), `${className}.java`);
+                    const activeEditor = vscode.window.activeTextEditor;
+                    if (activeEditor) {
+                        packageName = boilerplateGenerator.extractPackageName(activeEditor.document);
+                    }
                 }
-            }
 
-            await boilerplateGenerator.createFileWithBoilerplate(filePath, boilerplate);
-        }
-    );
+                if (!packageName) {
+                    packageName = await vscode.window.showInputBox({
+                        prompt: I18n.t('input.packageName'),
+                        placeHolder: I18n.t('input.packageNamePlaceholder')
+                    }) || '';
+                }
+
+                const boilerplate = boilerplateGenerator.generateModule(className, packageName);
+
+                let filePath: string;
+                if (uri) {
+                    filePath = path.join(path.dirname(uri.fsPath), `${className}.java`);
+                } else {
+                    const activeEditor = vscode.window.activeTextEditor;
+                    if (activeEditor) {
+                        filePath = path.join(path.dirname(activeEditor.document.uri.fsPath), `${className}.java`);
+                    } else {
+                        filePath = path.join(workspaceRoot, 'src', 'main', 'java', ...packageName.split('.'), `${className}.java`);
+                    }
+                }
+
+                await boilerplateGenerator.createFileWithBoilerplate(filePath, boilerplate);
+            }
+        );
 
         // refreshTreeCommand 已經在上面註冊了
 
         // 註冊語言功能提供者
         const completionDisposable = vscode.languages.registerCompletionItemProvider(
             { scheme: 'file', language: 'java' },
-        completionProvider,
-        'D', 'a', 'g', 'g', 'e', 'r'
-    );
+            completionProvider,
+            'D', 'a', 'g', 'g', 'e', 'r'
+        );
 
         const definitionDisposable = vscode.languages.registerDefinitionProvider(
             { scheme: 'file', language: 'java' },
@@ -440,17 +727,39 @@ export function activate(context: vscode.ExtensionContext) {
             injectDefinitionProvider
         );
 
+        // 註冊高級診斷和 CodeAction 提供者
+        const codeActionDisposable = vscode.languages.registerCodeActionsProvider(
+            { scheme: 'file', language: 'java' },
+            codeActionProvider,
+            {
+                providedCodeActionKinds: [vscode.CodeActionKind.QuickFix]
+            }
+        );
+
         // 註冊 Tree View（只有在 treeViewProvider 已初始化時才創建）
         let treeViewDisposable: vscode.Disposable | null = null;
         if (treeViewProvider) {
-            treeViewDisposable = vscode.window.createTreeView('daggerExplorer', {
+            const treeView = vscode.window.createTreeView('daggerExplorer', {
                 treeDataProvider: treeViewProvider,
                 showCollapseAll: true
             });
+            treeViewDisposable = treeView;
+
+            // 設置 TreeView 引用，以便更新消息
+            treeViewProvider.setTreeView(treeView);
         }
 
         // 監聽檔案變更時自動更新並刷新提供者
         watcher.onFileChanged(async (filePath) => {
+            // 排除生成的檔案
+            if (filePath.includes(`${path.sep}bin${path.sep}`) ||
+                filePath.includes(`${path.sep}build${path.sep}`) ||
+                filePath.includes(`${path.sep}out${path.sep}`) ||
+                filePath.includes(`${path.sep}target${path.sep}`) ||
+                filePath.includes(`${path.sep}generated${path.sep}`)) {
+                return;
+            }
+
             if (config.get<boolean>('autoGenerate', true)) {
                 const components = await scanner!.scanFile(filePath);
                 for (const component of components) {
@@ -491,21 +800,30 @@ export function activate(context: vscode.ExtensionContext) {
 
         // 啟動時自動生成一次
         if (config.get<boolean>('autoGenerate', true)) {
-            generateAllStubs(false).then(() => {
+            generateAllStubs(false).then(async () => {
                 // 生成完成後刷新提供者
                 completionProvider.refreshComponents();
                 definitionProvider.refreshComponents();
                 codeLensProvider.refreshComponents();
+                // 執行高級診斷
+                await advancedDiagnosticsProvider.analyze();
             });
+        } else {
+            // 即使不自動生成，也執行診斷
+            setTimeout(async () => {
+                await advancedDiagnosticsProvider.analyze();
+            }, 2000);
         }
 
         // 監聽編譯任務執行（如果可能）
         // 注意：VS Code 沒有直接的編譯事件，但我們可以在檔案儲存時驗證
         const saveDisposable = vscode.workspace.onDidSaveTextDocument(async (document) => {
-            if (document.languageId === 'java' && document.fileName.includes('Component')) {
+            if (document.languageId === 'java') {
                 // 延遲一下再驗證，給編譯器一些時間
                 setTimeout(async () => {
                     await stubValidator.validateStubs();
+                    // 重新執行高級診斷
+                    await advancedDiagnosticsProvider.analyze();
                 }, 1000);
             }
         });
@@ -519,6 +837,7 @@ export function activate(context: vscode.ExtensionContext) {
             createComponentCommand,
             createSubcomponentCommand,
             createModuleCommand,
+            createModuleWithBindingCommand,
             refreshTreeCommand, // 已經在上面註冊了，這裡再次添加確保不會丟失
             watcher,
             completionDisposable,
@@ -526,18 +845,20 @@ export function activate(context: vscode.ExtensionContext) {
             codeLensDisposable,
             hoverDisposable,
             injectDefinitionDisposable,
+            codeActionDisposable,
             diagnosticsProvider.getDiagnosticCollection(),
+            advancedDiagnosticsProvider.getDiagnosticCollection(),
             stubValidator.getDiagnosticCollection(),
             workspaceReloadDisposable,
             configChangeDisposable,
             saveDisposable
         );
-        
+
         // 只有在 TreeView 已創建時才添加到訂閱
         if (treeViewDisposable) {
             context.subscriptions.push(treeViewDisposable);
         }
-        
+
         console.log('[Dagger Extension] 擴展激活完成！所有命令已註冊。');
     } catch (error) {
         console.error('[Dagger Extension] 擴展激活失敗:', error);

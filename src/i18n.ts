@@ -67,7 +67,42 @@ const enResources: LanguageResources = {
         modules: 'Modules ({count})',
         dependencies: 'Dependencies ({count})',
         providedTypes: 'Provided Types ({count})',
-        componentMethods: 'Component Methods'
+        componentMethods: 'Component Methods',
+        searchPrompt: 'Search in Dagger Explorer',
+        searchPlaceholder: 'Enter search text...',
+        filter: {
+            allScopes: 'All Scopes',
+            singletonOnly: 'Singleton Only',
+            noScopeOnly: 'No Scope Only',
+            scopePlaceholder: 'Select scope filter',
+            hiltOnly: 'Hilt Only',
+            problemsOnly: 'Problems Only',
+            activeSearch: 'Search: {text}',
+            activeScope: 'Scope: {scope}',
+            noScope: 'No Scope',
+            cleared: 'Filters cleared',
+            optionsPlaceholder: 'Select filter options (can select multiple)'
+        },
+        refresh: {
+            tree: 'Refresh Tree',
+            treeDescription: 'Refresh Dagger Explorer',
+            graph: 'Refresh Graph',
+            graphDescription: 'Refresh Dependency Graph',
+            placeholder: 'Select refresh option'
+        }
+    },
+    // Graph
+    graph: {
+        title: 'Dagger Dependency Graph',
+        searchPlaceholder: 'Search nodes...',
+        refresh: 'Refresh',
+        empty: 'No graph data available',
+        filter: {
+            components: 'Components',
+            modules: 'Modules',
+            bindings: 'Bindings',
+            types: 'Types'
+        }
     },
     // Hover
     hover: {
@@ -99,6 +134,23 @@ const enResources: LanguageResources = {
     boilerplate: {
         todoAddMethods: 'Add provided methods',
         todoAddProvides: 'Add @Provides methods'
+    },
+    // Diagnostics
+    diagnostics: {
+        missingBinding: 'Missing binding: {type} cannot be provided',
+        duplicateBinding: 'Duplicate binding: {type} is provided {count} times',
+        scopeIncompatibility: 'Scope incompatibility: binding with @{bindingScope} cannot be used in @{componentScope} component for {type}',
+        circularDependency: 'Circular dependency detected: {path}'
+    },
+    // Code Actions
+    codeAction: {
+        createProvides: 'Create @Provides method for {type}',
+        createBinds: 'Create @Binds method for {type}',
+        createModule: 'Create new Module with binding for {type}',
+        removeDuplicate: 'Remove duplicate binding at {location}:{line}',
+        removeScope: 'Remove @{scope} annotation',
+        implementLogic: 'Implement provider logic',
+        addSubcomponentToModule: 'Add \'{subcomponent}\' to module \'{module}\' subcomponents'
     }
 };
 
@@ -157,7 +209,42 @@ const zhTWResources: LanguageResources = {
         modules: 'Modules ({count})',
         dependencies: 'Dependencies ({count})',
         providedTypes: 'Provided Types ({count})',
-        componentMethods: 'Component Methods'
+        componentMethods: 'Component Methods',
+        searchPrompt: '在 Dagger Explorer 中搜尋',
+        searchPlaceholder: '輸入搜尋文字...',
+        filter: {
+            allScopes: '所有作用域',
+            singletonOnly: '僅 Singleton',
+            noScopeOnly: '僅無作用域',
+            scopePlaceholder: '選擇作用域篩選',
+            hiltOnly: '僅 Hilt',
+            problemsOnly: '僅問題',
+            activeSearch: '搜尋: {text}',
+            activeScope: '作用域: {scope}',
+            noScope: '無作用域',
+            cleared: '篩選已清除',
+            optionsPlaceholder: '選擇篩選選項（可多選）'
+        },
+        refresh: {
+            tree: '重新整理樹狀圖',
+            treeDescription: '重新整理 Dagger Explorer',
+            graph: '重新整理關係圖',
+            graphDescription: '重新整理依賴關係圖',
+            placeholder: '選擇重新整理選項'
+        }
+    },
+    // Graph
+    graph: {
+        title: 'Dagger 依賴關係圖',
+        searchPlaceholder: '搜尋節點...',
+        refresh: '重新整理',
+        empty: '沒有可用的圖形資料',
+        filter: {
+            components: 'Components',
+            modules: 'Modules',
+            bindings: 'Bindings',
+            types: 'Types'
+        }
     },
     // Hover
     hover: {
@@ -189,6 +276,23 @@ const zhTWResources: LanguageResources = {
     boilerplate: {
         todoAddMethods: '添加提供的方法',
         todoAddProvides: '添加 @Provides 方法'
+    },
+    // Diagnostics
+    diagnostics: {
+        missingBinding: '缺失綁定: {type} 無法被提供',
+        duplicateBinding: '重複綁定: {type} 被提供了 {count} 次',
+        scopeIncompatibility: '作用域不相容: 帶有 @{bindingScope} 的綁定無法在 @{componentScope} component 中使用 ({type})',
+        circularDependency: '檢測到循環依賴: {path}'
+    },
+    // Code Actions
+    codeAction: {
+        createProvides: '為 {type} 創建 @Provides 方法',
+        createBinds: '為 {type} 創建 @Binds 方法',
+        createModule: '為 {type} 創建新 Module 並添加綁定',
+        removeDuplicate: '移除重複綁定 ({location}:{line})',
+        removeScope: '移除 @{scope} 註解',
+        implementLogic: '實作提供邏輯',
+        addSubcomponentToModule: '將 \'{subcomponent}\' 加入模組 \'{module}\' 的 subcomponents'
     }
 };
 
@@ -206,7 +310,7 @@ export class I18n {
     static initialize(context?: vscode.ExtensionContext) {
         // 載入語言設定
         this.loadLanguage();
-        
+
         // 監聽配置變更，即時更新語言
         if (context) {
             this.configChangeDisposable = vscode.workspace.onDidChangeConfiguration((event) => {
@@ -225,9 +329,9 @@ export class I18n {
     private static loadLanguage() {
         const config = vscode.workspace.getConfiguration('daggerStubGenerator');
         const configLanguage = config.get<string>('language', 'auto');
-        
+
         let targetLanguage: SupportedLanguage;
-        
+
         if (configLanguage === 'auto') {
             // 自動偵測 VS Code 的語言設定
             const vscodeLanguage = vscode.env.language;
@@ -241,7 +345,7 @@ export class I18n {
         } else {
             targetLanguage = 'en';
         }
-        
+
         this.currentLanguage = targetLanguage;
         this.resources = targetLanguage === 'zh-TW' ? zhTWResources : enResources;
     }
