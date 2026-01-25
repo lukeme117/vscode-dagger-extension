@@ -8,7 +8,7 @@ import { JavaParserWrapper } from './javaParserWrapper';
  * 分析 @Qualifier 和 @MapKey 註解
  */
 export class QualifierAnalyzer {
-    constructor(private workspaceRoot: string) {}
+    constructor(private workspaceRoot: string) { }
 
     /**
      * 尋找所有 Qualifier 定義
@@ -16,12 +16,12 @@ export class QualifierAnalyzer {
     async findQualifiers(): Promise<QualifierInfo[]> {
         const qualifiers: QualifierInfo[] = [];
         const javaFiles = await this.findJavaFiles(this.workspaceRoot);
-        
+
         for (const filePath of javaFiles) {
             const fileQualifiers = await this.analyzeFileForQualifiers(filePath);
             qualifiers.push(...fileQualifiers);
         }
-        
+
         return qualifiers;
     }
 
@@ -31,12 +31,12 @@ export class QualifierAnalyzer {
     async findMapKeys(): Promise<MapKeyInfo[]> {
         const mapKeys: MapKeyInfo[] = [];
         const javaFiles = await this.findJavaFiles(this.workspaceRoot);
-        
+
         for (const filePath of javaFiles) {
             const fileMapKeys = await this.analyzeFileForMapKeys(filePath);
             mapKeys.push(...fileMapKeys);
         }
-        
+
         return mapKeys;
     }
 
@@ -49,7 +49,7 @@ export class QualifierAnalyzer {
         }
 
         const content = fs.readFileSync(filePath, 'utf-8');
-        
+
         // 檢查是否包含 @Qualifier
         if (!content.includes('@Qualifier') && !content.includes('@dagger.Qualifier')) {
             return [];
@@ -84,7 +84,7 @@ export class QualifierAnalyzer {
 
         // 提取註解介面（@interface）
         const annotationInterfaces = this.extractAnnotationInterfaces(cst);
-        
+
         for (const annotationInterface of annotationInterfaces) {
             // 檢查是否有 @Qualifier 註解
             if (this.hasQualifierAnnotation(annotationInterface)) {
@@ -119,21 +119,21 @@ export class QualifierAnalyzer {
         // 尋找 @Qualifier 註解
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
-            
+
             if (line.includes('@Qualifier')) {
                 // 尋找對應的註解定義（通常是 @interface）
                 for (let j = i; j < Math.min(i + 10, lines.length); j++) {
                     const interfaceMatch = lines[j].match(/@interface\s+(\w+)/);
                     if (interfaceMatch) {
                         const qualifierName = interfaceMatch[1];
-                        
+
                         // 提取值（如果有）
                         let value: string | undefined;
                         const valueMatch = line.match(/value\s*=\s*"([^"]+)"/);
                         if (valueMatch) {
                             value = valueMatch[1];
                         }
-                        
+
                         qualifiers.push({
                             name: qualifierName,
                             packageName,
@@ -205,7 +205,7 @@ export class QualifierAnalyzer {
                 const annotationNode = annotation[0];
                 if (annotationNode && annotationNode.children) {
                     const annotationName = JavaParserWrapper.getAnnotationName(annotationNode);
-                    if (annotationName === 'Qualifier' || annotationName.endsWith('.Qualifier')) {
+                    if (annotationName && (annotationName === 'Qualifier' || annotationName.endsWith('.Qualifier'))) {
                         return true;
                     }
                 }
@@ -240,7 +240,7 @@ export class QualifierAnalyzer {
                 const annotationNode = annotation[0];
                 if (annotationNode && annotationNode.children) {
                     const annotationName = JavaParserWrapper.getAnnotationName(annotationNode);
-                    if (annotationName === 'MapKey' || annotationName.endsWith('.MapKey')) {
+                    if (annotationName && (annotationName === 'MapKey' || annotationName.endsWith('.MapKey'))) {
                         return true;
                     }
                 }
@@ -292,7 +292,7 @@ export class QualifierAnalyzer {
                 const annotationNode = annotation[0];
                 if (annotationNode && annotationNode.children) {
                     const annotationName = JavaParserWrapper.getAnnotationName(annotationNode);
-                    if (annotationName === 'Qualifier' || annotationName.endsWith('.Qualifier')) {
+                    if (annotationName && (annotationName === 'Qualifier' || annotationName.endsWith('.Qualifier'))) {
                         const attributes = JavaParserWrapper.extractAnnotationAttributes(annotationNode);
                         const value = attributes['value'];
                         if (typeof value === 'string') {
@@ -331,7 +331,7 @@ export class QualifierAnalyzer {
                 const annotationNode = annotation[0];
                 if (annotationNode && annotationNode.children) {
                     const annotationName = JavaParserWrapper.getAnnotationName(annotationNode);
-                    if (annotationName === 'MapKey' || annotationName.endsWith('.MapKey')) {
+                    if (annotationName && (annotationName === 'MapKey' || annotationName.endsWith('.MapKey'))) {
                         const attributes = JavaParserWrapper.extractAnnotationAttributes(annotationNode);
                         const value = attributes['value'];
                         if (typeof value === 'string') {
@@ -364,7 +364,7 @@ export class QualifierAnalyzer {
         }
 
         const content = fs.readFileSync(filePath, 'utf-8');
-        
+
         // 檢查是否包含 @MapKey
         if (!content.includes('@MapKey') && !content.includes('@dagger.MapKey')) {
             return [];
@@ -399,7 +399,7 @@ export class QualifierAnalyzer {
 
         // 提取註解介面（@interface）
         const annotationInterfaces = this.extractAnnotationInterfaces(cst);
-        
+
         for (const annotationInterface of annotationInterfaces) {
             // 檢查是否有 @MapKey 註解
             if (this.hasMapKeyAnnotation(annotationInterface)) {
@@ -434,21 +434,21 @@ export class QualifierAnalyzer {
         // 尋找 @MapKey 註解
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
-            
+
             if (line.includes('@MapKey')) {
                 // 尋找對應的註解定義（通常是 @interface）
                 for (let j = i; j < Math.min(i + 10, lines.length); j++) {
                     const interfaceMatch = lines[j].match(/@interface\s+(\w+)/);
                     if (interfaceMatch) {
                         const mapKeyName = interfaceMatch[1];
-                        
+
                         // 提取值（如果有）
                         let value: string | undefined;
                         const valueMatch = line.match(/value\s*=\s*"([^"]+)"/);
                         if (valueMatch) {
                             value = valueMatch[1];
                         }
-                        
+
                         mapKeys.push({
                             name: mapKeyName,
                             packageName,
@@ -494,15 +494,15 @@ export class QualifierAnalyzer {
      */
     private async findJavaFiles(dir: string): Promise<string[]> {
         const javaFiles: string[] = [];
-        
+
         try {
             const entries = fs.readdirSync(dir, { withFileTypes: true });
-            
+
             for (const entry of entries) {
                 const fullPath = path.join(dir, entry.name);
-                
-                if (entry.isDirectory() && 
-                    !entry.name.startsWith('.') && 
+
+                if (entry.isDirectory() &&
+                    !entry.name.startsWith('.') &&
                     entry.name !== 'node_modules' &&
                     entry.name !== 'build' &&
                     entry.name !== 'bin' &&
@@ -516,7 +516,7 @@ export class QualifierAnalyzer {
         } catch (error) {
             // 忽略錯誤
         }
-        
+
         return javaFiles;
     }
 }

@@ -1,6 +1,6 @@
 # Google Dagger Stub Generator - VS Code 擴充功能
 
-[![Version](https://img.shields.io/badge/version-2.4.5-blue.svg)](https://github.com/lukeme117/vscode-dagger-extension)
+[![Version](https://img.shields.io/badge/version-2.4.6-blue.svg)](https://github.com/lukeme117/vscode-dagger-extension)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 ## 📋 簡介
@@ -27,6 +27,8 @@
 - **🛡️ 安全機制**：智能區分 Google Dagger 和 Spring Boot 的 `@Component` 註解
 - **🌐 國際化**：完整支援英文和繁體中文，支援即時語言切換
 - **📝 程式碼片段**：快速模板，包含雙語教學註解，涵蓋 Module、Component、Subcomponent、@Provides 和 @Binds
+- **🔧 建置工具自動配置**：自動偵測 Gradle/Maven 並配置 VS Code 設定中的生成源碼路徑
+- **✍️ 拼寫檢查**：CSpell 整合，包含自訂 Dagger 字典，避免誤報
 
 ### 🧭 導航與程式碼智能
 
@@ -228,10 +230,24 @@ npm run package
 ### 自動模式（推薦）
 
 擴充功能啟動後會自動：
-1. 掃描專案中所有 `@Component` 和 `@Subcomponent` 介面
-2. 生成對應的存根類別
-3. 監聽檔案變更並自動更新
-4. 提供懸停資訊、導航和樹狀檢視
+1. **偵測建置工具**（Gradle/Maven）並配置生成源碼路徑
+2. 掃描專案中所有 `@Component` 和 `@Subcomponent` 介面
+3. 生成對應的存根類別
+4. 監聽檔案變更並自動更新
+5. 提供懸停資訊、導航和樹狀檢視
+
+### 建置工具自動配置
+
+擴充功能會自動偵測專案的建置工具（Gradle 或 Maven）並配置 VS Code Java 專案設定中的生成源碼路徑：
+
+- **Gradle**：偵測 `build.gradle` 或 `build.gradle.kts` 並配置：
+  - `build/generated/sources/annotationProcessor/java/main`
+  - 從建置配置中解析的自訂 sourceSets
+- **Maven**：偵測 `pom.xml` 並配置：
+  - `target/generated-sources/annotations`
+  - 從建置配置中解析的自訂源碼路徑
+
+當配置更新時，您會收到通知，並可選擇重新載入視窗。
 
 ### 手動命令
 

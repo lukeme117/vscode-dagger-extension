@@ -12,18 +12,21 @@ export interface BindingInfo {
     line: number;           // 行號
     scope?: string;         // Scope（例如：@Singleton）
     moduleName?: string;    // 來自哪個 Module
-    qualifier?: string;    // Qualifier 名稱
-    qualifierValue?: string; // Qualifier 值
+    qualifier?: string;    // Qualifier 名稱（例如：Named）
+    qualifierValue?: string; // Qualifier 值（例如："Database"）
     isMultibinding?: boolean; // 是否為 Multibinding
     methodName?: string;    // 方法名稱（用於 @Provides/@Binds）
-    dependencies?: string[]; // 依賴的參數類型 (Legacy: Types only)
-    detailedDependencies?: DependencyInfo[]; // 詳細依賴資訊 (Type + Qualifier)
+    dependencies?: string[]; // 依賴的類型名稱（簡單版本）
+    detailedDependencies?: DependencyInfo[]; // 依賴的詳細資訊
 }
 
+/**
+ * 依賴資訊
+ */
 export interface DependencyInfo {
-    type: string;
-    qualifier?: string;
-    qualifierValue?: string; // raw value inside ()
+    type: string;           // 依賴的類型名稱
+    qualifier?: string;     // Qualifier 名稱
+    qualifierValue?: string; // Qualifier 值
 }
 
 /**
@@ -44,8 +47,8 @@ export interface InjectConstructorInfo {
     packageName: string;
     filePath: string;
     line: number;
-    dependencies?: string[];
-    detailedDependencies?: DependencyInfo[];
+    dependencies?: string[]; // 依賴的類型名稱（簡單版本）
+    detailedDependencies?: DependencyInfo[]; // 依賴的詳細資訊
 }
 
 /**
@@ -109,7 +112,11 @@ export class BindingAnalyzer {
         try {
             const cst = JavaParserWrapper.parseContent(content);
             if (cst) {
-                return this.analyzeModuleWithAST(cst, modulePath, content);
+                const result = this.analyzeModuleWithAST(cst, modulePath, content);
+                if (result && result.bindings.length > 0) {
+                    return result;
+                }
+                // AST analysis returned null or empty bindings, fall through to regex
             }
         } catch (error) {
             console.log(`Java Parser 解析失敗，使用 Regex 回退: ${modulePath}`, error);
@@ -135,6 +142,11 @@ export class BindingAnalyzer {
 
         // 提取類別中的方法
         const methods = this.extractClassMethods(cst);
+
+        // [FIX] If no methods extracted from AST, fallback to regex
+        if (methods.length === 0) {
+            return null; // Will trigger regex fallback in analyzeModule
+        }
 
         for (const method of methods) {
             // 檢查方法是否有 @Provides 或 @Binds 註解
@@ -191,32 +203,140 @@ export class BindingAnalyzer {
         const bindings: BindingInfo[] = [];
         const lines = content.split('\n');
 
-        // 分析 @Provides 和 @Binds 方法
+        // 分析 @Provides 方法
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
 
-            // 處理 @Provides
+            // 尋找 @Provides 註解
             if (line.includes('@Provides')) {
-                let isMultibinding = this.checkMultibinding(lines, i);
-                let scope = this.extractScope(line);
-                let qualifierObj = this.extractQualifier(lines, i, ['Provides', 'Singleton']);
+                // First, find the method declaration (within next 10 lines)
+                let methodLine = -1;
+                let returnType = '';
+                let methodName = '';
 
-                this.extractMethodAndAddBinding(
-                    lines, i, modulePath, moduleName, 'provides',
-                    scope, qualifierObj.qualifier, qualifierObj.qualifierValue, isMultibinding, bindings
-                );
+                for (let j = i; j < Math.min(i + 10, lines.length); j++) {
+                    const methodMatch = lines[j].match(/(\w+(?:<[^>]+>)?(?:\s*\[\])?)\s+(\w+)\s*\([^)]*\)/);
+                    if (methodMatch) {
+                        methodLine = j;
+                        returnType = methodMatch[1].trim();
+                        methodName = methodMatch[2];
+                        break;
+                    }
+                }
+
+                if (methodLine === -1) {
+                    continue; // No method found, skip
+                }
+
+                // Only look at lines from @Provides to method declaration
+                // This avoids capturing annotations from previous methods
+                const contextLines = lines.slice(i, methodLine + 1).join('\n');
+
+                const isMultibinding = contextLines.includes('@IntoSet') ||
+                    contextLines.includes('@IntoMap') ||
+                    contextLines.includes('@ElementsIntoSet') ||
+                    contextLines.includes('@Multibinds');
+
+                let scope: string | undefined;
+                const scopeMatch = contextLines.match(/@(\w+Scope|Singleton)/);
+                if (scopeMatch) {
+                    scope = scopeMatch[1];
+                }
+
+                // [FIX] Extract qualifier with value: @Named("value") or @CustomQualifier
+                let qualifier: string | undefined;
+                let qualifierValue: string | undefined;
+                // Match @Qualifier("value") or @Qualifier pattern
+                const qualifierWithValueMatch = contextLines.match(/@(Named|Qualifier|\w+)\s*\(\s*["']?([^"')]+)["']?\s*\)/);
+
+                if (qualifierWithValueMatch) {
+                    const name = qualifierWithValueMatch[1];
+                    // Skip non-qualifier annotations
+                    if (name !== 'Provides' && name !== 'Binds' && name !== 'Singleton' &&
+                        !name.includes('Scope') && name !== 'Module' &&
+                        !name.includes('IntoSet') && !name.includes('IntoMap') && !name.includes('Multibinds')) {
+                        qualifier = name;
+                        qualifierValue = qualifierWithValueMatch[2];
+                    }
+                }
+
+                const binding: BindingInfo = {
+                    type: returnType,
+                    providedBy: 'provides',
+                    location: modulePath,
+                    line: methodLine,
+                    scope,
+                    moduleName,
+                    qualifier,
+                    qualifierValue,
+                    isMultibinding,
+                    methodName
+                };
+                bindings.push(binding);
             }
 
-            // 處理 @Binds
+            // 尋找 @Binds 方法
             if (line.includes('@Binds')) {
-                let isMultibinding = this.checkMultibinding(lines, i);
-                let scope = this.extractScope(line);
-                let qualifierObj = this.extractQualifier(lines, i, ['Binds', 'Singleton']);
+                // First, find the method declaration (within next 10 lines)
+                let methodLine = -1;
+                let returnType = '';
+                let methodName = '';
 
-                this.extractMethodAndAddBinding(
-                    lines, i, modulePath, moduleName, 'binds',
-                    scope, qualifierObj.qualifier, qualifierObj.qualifierValue, isMultibinding, bindings
-                );
+                for (let j = i; j < Math.min(i + 10, lines.length); j++) {
+                    const methodMatch = lines[j].match(/(\w+(?:<[^>]+>)?(?:\s*\[\])?)\s+(\w+)\s*\([^)]*\)/);
+                    if (methodMatch) {
+                        methodLine = j;
+                        returnType = methodMatch[1].trim();
+                        methodName = methodMatch[2];
+                        break;
+                    }
+                }
+
+                if (methodLine === -1) {
+                    continue; // No method found, skip
+                }
+
+                // Only look at lines from @Binds to method declaration
+                const contextLines = lines.slice(i, methodLine + 1).join('\n');
+
+                const isMultibinding = contextLines.includes('@IntoSet') ||
+                    contextLines.includes('@IntoMap') ||
+                    contextLines.includes('@ElementsIntoSet');
+
+                let scope: string | undefined;
+                const scopeMatch = contextLines.match(/@(\w+Scope|Singleton)/);
+                if (scopeMatch) {
+                    scope = scopeMatch[1];
+                }
+
+                // [FIX] Extract qualifier with value
+                let qualifier: string | undefined;
+                let qualifierValue: string | undefined;
+                const qualifierWithValueMatch = contextLines.match(/@(Named|Qualifier|\w+)\s*\(\s*["']?([^"')]+)["']?\s*\)/);
+
+                if (qualifierWithValueMatch) {
+                    const name = qualifierWithValueMatch[1];
+                    if (name !== 'Provides' && name !== 'Binds' && name !== 'Singleton' &&
+                        !name.includes('Scope') && name !== 'Module' &&
+                        !name.includes('IntoSet') && !name.includes('IntoMap') && !name.includes('Multibinds')) {
+                        qualifier = name;
+                        qualifierValue = qualifierWithValueMatch[2];
+                    }
+                }
+
+                const binding: BindingInfo = {
+                    type: returnType,
+                    providedBy: 'binds',
+                    location: modulePath,
+                    line: methodLine,
+                    scope,
+                    moduleName,
+                    qualifier,
+                    qualifierValue,
+                    isMultibinding,
+                    methodName
+                };
+                bindings.push(binding);
             }
         }
 
@@ -226,150 +346,6 @@ export class BindingAnalyzer {
             filePath: modulePath,
             bindings
         };
-    }
-
-    private checkMultibinding(lines: string[], i: number): boolean {
-        let isMultibinding = lines[i].includes('@IntoSet') ||
-            lines[i].includes('@IntoMap') ||
-            lines[i].includes('@ElementsIntoSet') ||
-            lines[i].includes('@Multibinds');
-
-        if (!isMultibinding) {
-            // Check backwards
-            for (let j = i - 1; j >= Math.max(0, i - 10); j--) {
-                const prevLine = lines[j].trim();
-                if (prevLine === '' || prevLine.startsWith('//')) continue;
-                if (prevLine.includes('}') || prevLine.includes(';')) break;
-
-                if (prevLine.includes('@IntoSet') || prevLine.includes('@IntoMap') ||
-                    prevLine.includes('@ElementsIntoSet') || prevLine.includes('@Multibinds')) {
-                    isMultibinding = true;
-                    break;
-                }
-            }
-        }
-        // Check forwards
-        if (!isMultibinding) {
-            for (let j = i + 1; j < Math.min(i + 10, lines.length); j++) {
-                const nextLine = lines[j].trim();
-                if (nextLine === '' || nextLine.startsWith('//')) continue;
-                if (nextLine.includes(';') || nextLine.includes('{')) break;
-
-                if (nextLine.includes('@IntoSet') || nextLine.includes('@IntoMap') ||
-                    nextLine.includes('@ElementsIntoSet') || nextLine.includes('@Multibinds')) {
-                    isMultibinding = true;
-                    break;
-                }
-            }
-        }
-        return isMultibinding;
-    }
-
-    private extractScope(line: string): string | undefined {
-        const scopeMatch = line.match(/@(\w+Scope|Singleton)/);
-        return scopeMatch ? scopeMatch[1] : undefined;
-    }
-
-    private extractQualifier(lines: string[], i: number, excluded: string[]): { qualifier: string | undefined, qualifierValue: string | undefined } {
-        let qualifier: string | undefined;
-        let qualifierValue: string | undefined;
-        const line = lines[i];
-
-        // 1. Check surrounding lines
-        for (let j = i; j >= Math.max(0, i - 5); j--) {
-            const prevLine = lines[j].trim();
-            const annotationMatch = prevLine.match(/@(\w+)(?:\s*\(.*?\))?/);
-            if (annotationMatch) {
-                const annotationName = annotationMatch[1];
-                if (!excluded.includes(annotationName) &&
-                    !annotationName.endsWith('Scope') &&
-                    !annotationName.startsWith('Into') &&
-                    annotationName !== 'Multibinds' &&
-                    annotationName !== 'ElementsIntoSet') {
-                    qualifier = annotationName;
-                    // Extract value if present
-                    if (annotationMatch[0].includes('(')) {
-                        const valMatch = annotationMatch[0].match(/\((.*?)\)/);
-                        if (valMatch) qualifierValue = valMatch[1].replace(/"/g, '').trim();
-                    }
-                }
-            }
-            if (j !== i && (lines[j].includes('@Provides') || lines[j].includes('@Binds'))) break;
-        }
-
-        // 2. Check inline
-        const inlineMatch = line.match(/@(\w+)\s*(?:\([^)]*\))?/g);
-        if (inlineMatch) {
-            for (const match of inlineMatch) {
-                const name = match.replace(/@|\s|\(.*/g, '');
-                if (!excluded.includes(name) &&
-                    !name.endsWith('Scope') &&
-                    !name.startsWith('Into') &&
-                    name !== 'Multibinds' &&
-                    name !== 'ElementsIntoSet') {
-                    qualifier = name;
-                    if (match.includes('(')) {
-                        const valMatch = match.match(/\((.*?)\)/);
-                        if (valMatch) qualifierValue = valMatch[1].replace(/"/g, '').trim();
-                    }
-                }
-            }
-        }
-        return { qualifier, qualifierValue };
-    }
-
-    private extractMethodAndAddBinding(
-        lines: string[],
-        currentIndex: number,
-        modulePath: string,
-        moduleName: string,
-        providedBy: 'provides' | 'binds',
-        scope: string | undefined,
-        qualifier: string | undefined,
-        qualifierValue: string | undefined,
-        isMultibinding: boolean,
-        bindings: BindingInfo[]
-    ) {
-        for (let j = currentIndex; j < Math.min(currentIndex + 10, lines.length); j++) {
-            // Join lines to handle multi-line signatures
-            const CombinedLinesToCheck = 6;
-            const combined = lines.slice(j, Math.min(j + CombinedLinesToCheck, lines.length)).join(' ');
-
-            // Regex to find method signature
-            const methodMatch = combined.match(/(\w+(?:\s*<(?:[^<>]+|<[^<>]*>)*>)?(?:\s*\[\])?)\s+(\w+)\s*\(([\s\S]*?)\)/);
-
-            if (methodMatch) {
-                // Ensure we haven't matched something unrelated (like a string inside user code)
-                // But we are in a module class, likely safe.
-                // One check: if methodMatch index is far? No, just use match.
-
-                const returnType = methodMatch[1].trim();
-                const methodName = methodMatch[2];
-                // Remove newlines from args before parsing
-                // Remove newlines from args before parsing
-                const argsStr = (methodMatch[3] || '').replace(/\s+/g, ' ');
-                // [FIX] Use detailed extraction
-                const detailedDependencies = this.extractDetailedDependenciesFromSignature(argsStr);
-                const dependencies = detailedDependencies.map(d => d.type);
-
-                const binding: BindingInfo = {
-                    type: returnType,
-                    providedBy: providedBy,
-                    location: modulePath,
-                    line: j,
-                    scope,
-                    moduleName,
-                    qualifier,
-                    qualifierValue,
-                    isMultibinding,
-                    methodName,
-                    dependencies,
-                    detailedDependencies // [FIX] Add detailed dependencies
-                };
-                bindings.push(binding);
-                break;
-            }
-        }
     }
 
     /**
@@ -576,14 +552,6 @@ export class BindingAnalyzer {
         const returnType = result && result.length > 0
             ? JavaParserWrapper.typeToString(result[0])
             : 'void';
-        const formalParameterList = methodDeclaratorNodeTyped.children?.formalParameterList;
-        // 使用新方法提取詳細依賴
-        const detailedDependencies = formalParameterList && formalParameterList.length > 0
-            ? JavaParserWrapper.extractDetailedParameters(formalParameterList[0])
-            : [];
-
-        // 保留舊的 dependencies 為了兼容性
-        const dependencies = detailedDependencies.map(d => d.type);
 
         // 提取 Scope
         let scope: string | undefined;
@@ -599,11 +567,11 @@ export class BindingAnalyzer {
             }
         }
 
-        // 提取 Qualifier (Result Qualifier)
+        // 提取 Qualifier
         let qualifier: string | undefined;
         let qualifierValue: string | undefined;
-
         for (const annotation of annotations) {
+            // 排除不是 Qualifier 的註解
             if (annotation !== 'Provides' &&
                 annotation !== 'Binds' &&
                 !annotation.endsWith('.Provides') &&
@@ -614,29 +582,24 @@ export class BindingAnalyzer {
                 !annotation.includes('IntoSet') &&
                 !annotation.includes('IntoMap') &&
                 !annotation.includes('ElementsIntoSet') &&
-                !annotation.includes('Multibinds')) {
-                const parts = annotation.split('.');
-                // Need to extract value if present in annotation string?
-                // AST `annotations` array currently just strings?
-                // `extractMethodAnnotations` (Line 471) returns string names or full strings?
-                // Line 494: `getAnnotationName`. It likely returns just name.
-                // I need to update `extractMethodAnnotations` to return attributes too, OR just use `qualifier` name for now and AST might need more work for value.
-                // Wait, user wants strict match.
-                // If AST path doesn't give me value, strict match fails.
-                // `extractMethodAnnotations` implementation:
-                // It calls `JavaParserWrapper.getAnnotationName`.
-                // It returns name.
-                // I should verify `extractMethodAnnotations` usage.
+                !annotation.includes('Multibinds') &&
+                // [FIX] Exclude Module annotation from being treated as a qualifier
+                annotation !== 'Module' &&
+                !annotation.endsWith('.Module') &&
+                !annotation.startsWith('Module(')) {
 
-                // For now, let's assume standard behavior or fix AST extraction later if critical. 
-                // Regex fallback will handle it correctly if I implement it there.
-                // But AST is default.
+                // Parse annotation in format: Name or Name(value) or Name("value")
+                // Example: Named, Named("Database"), Named(Database)
+                const annotationMatch = annotation.match(/^([A-Za-z_][\w.]*)(?:\((.+)\))?$/);
+                if (annotationMatch) {
+                    const parts = annotationMatch[1].split('.');
+                    qualifier = parts.at(-1); // Get the simple name
 
-                qualifier = parts[parts.length - 1];
-
-                // Hack: if extraction of full annotation string is hard, we might miss value in AST path for result types.
-                // But dependencies (params) are handled by `extractDetailedParameters` which I just updated.
-                // Only Provider Method's OWN qualifier is at risk in AST path.
+                    if (annotationMatch[2]) {
+                        // Extract value, removing quotes if present
+                        qualifierValue = annotationMatch[2].replace(/^["']|["']$/g, '');
+                    }
+                }
                 break;
             }
         }
@@ -662,11 +625,9 @@ export class BindingAnalyzer {
             scope,
             moduleName,
             qualifier,
-            qualifierValue, // Can be undefined in AST path for now
+            qualifierValue,
             isMultibinding,
-            methodName,
-            dependencies,
-            detailedDependencies
+            methodName
         };
     }
 
@@ -682,18 +643,11 @@ export class BindingAnalyzer {
         const constructors: InjectConstructorInfo[] = [];
 
         // 檢查是否有 @Inject constructor（支援多種格式）
-        const injectConstructorRegex = /@Inject[\s\S]*?(?:public\s+)?(\w+)\s*\(([^)]*)\)/g;
+        const injectConstructorRegex = /@Inject\s+(?:public\s+)?(\w+)\s*\(/g;
         let match;
 
         while ((match = injectConstructorRegex.exec(content)) !== null) {
             const className = match[1];
-
-            // [FIX] Filter out Method Injection (starts with lowercase)
-            if (className.charAt(0).toLowerCase() === className.charAt(0) && className !== className.toUpperCase()) {
-                continue;
-            }
-
-            const params = match[2] || '';
             const packageMatch = content.match(/^package\s+([\w.]+)\s*;/m);
             const packageName = packageMatch ? packageMatch[1] : '';
 
@@ -701,15 +655,11 @@ export class BindingAnalyzer {
             const lines = content.substring(0, match.index).split('\n');
             const line = lines.length - 1;
 
-            const dependenciesInfo = this.extractDetailedDependenciesFromSignature(params);
-
             constructors.push({
                 className,
                 packageName,
                 filePath: classPath,
-                line,
-                dependencies: dependenciesInfo.map(d => d.type),
-                detailedDependencies: dependenciesInfo
+                line
             });
         }
 
@@ -797,8 +747,7 @@ export class BindingAnalyzer {
                         type: typeName,
                         providedBy: 'constructor',
                         location: filePath,
-                        line: constructors[0].line,
-                        dependencies: constructors[0].dependencies || []
+                        line: constructors[0].line
                     };
                 }
             }
@@ -821,154 +770,11 @@ export class BindingAnalyzer {
     }
 
     /**
-     * 尋找使用指定類型的地方 (Reverse Lookup)
-     */
-    async findUsages(typeName: string): Promise<Array<{ filePath: string, line: number, consumerName: string }>> {
-        const usages: Array<{ filePath: string, line: number, consumerName: string }> = [];
-        const targetSimpleName = this.extractSimpleName(typeName);
-
-        // 1. 檢查 Module 中的 @Provides 和 @Binds 依賴
-        const javaFiles = await this.findJavaFilesRecursive(this.workspaceRoot);
-
-        for (const filePath of javaFiles) {
-            // Skip generated files
-            if (filePath.includes(`${path.sep}bin${path.sep}`) ||
-                filePath.includes(`${path.sep}build${path.sep}`) ||
-                filePath.includes(`${path.sep}out${path.sep}`) ||
-                filePath.includes(`${path.sep}target${path.sep}`) ||
-                filePath.includes(`${path.sep}generated${path.sep}`)) {
-                continue;
-            }
-
-            const moduleInfo = await this.analyzeModule(filePath);
-            if (moduleInfo) {
-                for (const binding of moduleInfo.bindings) {
-                    if (binding.dependencies) {
-                        for (const dep of binding.dependencies) {
-                            if (this.extractSimpleName(dep) === targetSimpleName) {
-                                usages.push({
-                                    filePath,
-                                    line: binding.line,
-                                    consumerName: binding.methodName || binding.providedBy
-                                });
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 2. 檢查 @Inject constructor 和 @Inject fields
-            // 為了效能，這裡先只檢查 @Inject constructor，未來可擴充 @Inject fields
-            const constructors = await this.analyzeInjectConstructors(filePath);
-            for (const ctor of constructors) {
-                if (ctor.dependencies) {
-                    for (const dep of ctor.dependencies) {
-                        if (this.extractSimpleName(dep) === targetSimpleName) {
-                            usages.push({
-                                filePath,
-                                line: ctor.line,
-                                consumerName: ctor.className
-                            });
-                        }
-                    }
-                }
-            }
-        }
-
-        return usages;
-    }
-
-    /**
      * 提取簡單類別名稱（不含套件）
      */
     private extractSimpleName(fullName: string): string {
         const parts = fullName.split('.');
         return parts[parts.length - 1].replace(/<.*>/, '').replace(/\[\]/, '');
-    }
-
-    /**
-     * 從方法簽章的參數列表中提取參數類型
-     */
-    /**
-     * 從方法簽章的參數列表中提取參數類型 (Legacy, now delegates to detailed)
-     */
-    private extractParameterTypesFromSignature(paramList: string): string[] {
-        return this.extractDetailedDependenciesFromSignature(paramList).map(d => d.type);
-    }
-
-    /**
-     * 從方法簽章的參數列表中提取詳細依賴 (Supports Annotations)
-     */
-    private extractDetailedDependenciesFromSignature(paramList: string): DependencyInfo[] {
-        const params = this.splitParameters(paramList);
-        const results: DependencyInfo[] = [];
-
-        for (const param of params) {
-            // Check for annotations: @Named("foo"), @Qualifier
-            let qualifier: string | undefined;
-            let qualifierValue: string | undefined;
-
-            const annotationMatch = param.match(/@(\w+)(?:\s*\(([^)]*)\))?/);
-            if (annotationMatch) {
-                qualifier = annotationMatch[1];
-                qualifierValue = annotationMatch[2] ? annotationMatch[2].replace(/"/g, '').trim() : undefined;
-            }
-
-            const cleaned = param
-                .replace(/@\w+(?:\([^)]*\))?/g, '')
-                .replace(/\bfinal\b/g, '')
-                .replace(/\s+/g, ' ')
-                .trim();
-
-            if (!cleaned) continue;
-
-            // Extract Type
-            const tokens = cleaned.split(' ');
-            let type = tokens[0];
-            if (tokens.length > 1) {
-                // Last token is var name, rest is type
-                type = tokens.slice(0, -1).join(' ');
-            }
-
-            if (type) {
-                results.push({ type, qualifier, qualifierValue });
-            }
-        }
-
-        return results;
-    }
-
-    /**
-     * 以泛型深度分隔參數（避免拆到 Map<K, V>）
-     */
-    private splitParameters(paramList: string): string[] {
-        const params: string[] = [];
-        if (!paramList || !paramList.trim()) {
-            return params;
-        }
-
-        let current = '';
-        let depth = 0;
-
-        for (let i = 0; i < paramList.length; i++) {
-            const ch = paramList[i];
-            if (ch === '<') {
-                depth++;
-            } else if (ch === '>') {
-                depth = Math.max(0, depth - 1);
-            } else if (ch === ',' && depth === 0) {
-                params.push(current.trim());
-                current = '';
-                continue;
-            }
-            current += ch;
-        }
-
-        if (current.trim()) {
-            params.push(current.trim());
-        }
-
-        return params;
     }
 
     /**
@@ -988,8 +794,6 @@ export class BindingAnalyzer {
                     entry.name !== 'node_modules' &&
                     entry.name !== 'build' &&
                     entry.name !== 'bin' &&
-                    entry.name !== 'target' &&
-                    entry.name !== 'generated' &&
                     entry.name !== 'out') {
                     const subFiles = await this.findJavaFilesRecursive(fullPath);
                     javaFiles.push(...subFiles);
@@ -1102,42 +906,94 @@ export class BindingAnalyzer {
     }
 
     /**
-     * 查找是否有 @Inject constructor 提供指定类型
-     * @param typeName 类型名称
-     * @param searchDirectories 要搜索的目录列表（默认只搜索 workspaceRoot）
+     * 尋找某個類型的 @Inject constructor
+     * @param typeName 類型名稱（可能包含 qualifier）
+     * @param searchPaths 搜尋路徑列表
      */
-    async findInjectConstructor(typeName: string, searchDirectories?: string[]): Promise<boolean> {
-        const simpleName = typeName.split('.').pop() || typeName;
-        const directoriesToSearch = searchDirectories || [this.workspaceRoot];
+    async findInjectConstructor(typeName: string, searchPaths: string[]): Promise<boolean> {
+        // 從 typeName 提取簡單類型名稱（移除 qualifier）
+        const simpleType = typeName.split('@')[0].trim();
+        const simpleClassName = this.extractSimpleName(simpleType);
 
-        // 收集所有目录中的 Java 文件
-        let javaFiles: string[] = [];
-        for (const dir of directoriesToSearch) {
-            if (fs.existsSync(dir)) {
-                const files = await this.findJavaFilesRecursive(dir);
-                javaFiles.push(...files);
-            }
-        }
-
-        for (const filePath of javaFiles) {
-            const content = fs.readFileSync(filePath, 'utf-8');
-
-            // 检查是否包含该类型
-            if (!content.includes(simpleName) && !content.includes(typeName)) {
+        for (const searchPath of searchPaths) {
+            if (!searchPath || !fs.existsSync(searchPath)) {
                 continue;
             }
 
-            // 检查是否有 @Inject constructor
-            const injectConstructors = await this.analyzeInjectConstructors(filePath);
-            for (const constructor of injectConstructors) {
-                if (constructor.className === simpleName ||
-                    `${constructor.packageName}.${constructor.className}` === typeName) {
-                    return true;
+            try {
+                const javaFiles = await this.findJavaFilesRecursive(searchPath);
+                for (const filePath of javaFiles) {
+                    // 快速檢查：文件名是否匹配
+                    if (!path.basename(filePath, '.java').includes(simpleClassName)) {
+                        continue;
+                    }
+
+                    const content = fs.readFileSync(filePath, 'utf-8');
+                    // 檢查是否有 @Inject constructor
+                    if (content.includes('@Inject') &&
+                        (content.includes(`class ${simpleClassName}`) ||
+                            content.includes(`public ${simpleClassName}(`))) {
+                        const constructors = await this.analyzeInjectConstructors(filePath);
+                        if (constructors.length > 0) {
+                            return true;
+                        }
+                    }
                 }
+            } catch (e) {
+                // 忽略錯誤
             }
         }
 
         return false;
     }
 
+    /**
+     * 尋找類型的使用位置
+     * @param typeName 類型名稱
+     */
+    async findUsages(typeName: string): Promise<{ filePath: string; line: number; context: string }[]> {
+        const usages: { filePath: string; line: number; context: string }[] = [];
+        const simpleTypeName = this.extractSimpleName(typeName);
+
+        try {
+            const javaFiles = await this.findJavaFilesRecursive(this.workspaceRoot);
+
+            for (const filePath of javaFiles) {
+                const content = fs.readFileSync(filePath, 'utf-8');
+
+                // 檢查文件是否包含這個類型
+                if (!content.includes(simpleTypeName)) {
+                    continue;
+                }
+
+                const lines = content.split('\n');
+                for (let i = 0; i < lines.length; i++) {
+                    const line = lines[i];
+                    // 檢查是否為 @Inject 欄位、constructor 參數或 @Provides/@Binds 方法返回類型
+                    if ((line.includes('@Inject') || line.includes('@Provides') || line.includes('@Binds')) &&
+                        line.includes(simpleTypeName)) {
+                        usages.push({
+                            filePath,
+                            line: i,
+                            context: line.trim()
+                        });
+                    }
+                    // 或者作為參數
+                    else if (line.includes(simpleTypeName) &&
+                        (line.includes('(') || line.includes(','))) {
+                        // 可能是參數
+                        usages.push({
+                            filePath,
+                            line: i,
+                            context: line.trim()
+                        });
+                    }
+                }
+            }
+        } catch (e) {
+            console.error('Error finding usages:', e);
+        }
+
+        return usages;
+    }
 }

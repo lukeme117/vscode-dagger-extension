@@ -1,18 +1,13 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
-import { DaggerComponentScanner, ComponentInfo } from './scanner';
-import { StubGenerator } from './stubGenerator';
+import { DaggerComponentScanner } from './scanner';
 import { FileWatcher } from './fileWatcher';
 import { DaggerCompletionProvider } from './completionProvider';
 import { DaggerDefinitionProvider } from './definitionProvider';
 import { DaggerCodeLensProvider } from './codeLensProvider';
 import { DaggerDiagnosticsProvider } from './diagnosticsProvider';
 import { BindingAnalyzer } from './bindingAnalyzer';
-import { ComponentRegistry } from './componentRegistry';
-import { StubValidator } from './stubValidator';
-import { JavaSourcePathManager } from './javaSourcePathManager';
-import { StubCleaner } from './stubCleaner';
 import { DaggerHoverProvider } from './hoverProvider';
 import { DaggerInjectDefinitionProvider } from './injectDefinitionProvider';
 import { DaggerTreeViewProvider } from './daggerTreeViewProvider';
@@ -24,6 +19,7 @@ import { I18n } from './i18n';
 import { ModuleResolver } from './moduleResolver';
 import { AdvancedDiagnosticsProvider } from './advancedDiagnosticsProvider';
 import { DaggerCodeActionProvider } from './daggerCodeActionProvider';
+import { BuildToolConfigurator } from './buildToolConfigurator';
 
 /**
  * VSCode 擴充功能主入口
@@ -37,11 +33,9 @@ export function activate(context: vscode.ExtensionContext) {
     // 先註冊所有命令，確保即使後續出錯，命令也能被找到
     let treeViewProvider: DaggerTreeViewProvider | null = null;
     let scanner: DaggerComponentScanner | null = null;
-    let generator: StubGenerator | null = null;
     let graphBuilder: DaggerGraphBuilder | null = null;
     let graphPanel: DaggerGraphPanel | null = null;
     let moduleResolver: ModuleResolver | null = null;
-    let stubDirectory: string = '';
     let workspaceRoot: string = '';
 
     // 註冊 refreshTree 命令 - 必須在最開始就註冊
@@ -302,25 +296,24 @@ export function activate(context: vscode.ExtensionContext) {
         }
 
         workspaceRoot = workspaceFolders[0].uri.fsPath;
-        stubDirectory = path.join(workspaceRoot, config.get<string>('stubDirectory', '.dagger-stubs'));
-
-        // 確保存根目錄存在
-        if (!fs.existsSync(stubDirectory)) {
-            fs.mkdirSync(stubDirectory, { recursive: true });
-        }
 
         scanner = new DaggerComponentScanner(workspaceRoot);
-        generator = new StubGenerator(stubDirectory, workspaceRoot);
         const watcher = new FileWatcher(workspaceRoot, config.get<string>('watchPattern', '**/*Component.java'));
         const bindingAnalyzer = new BindingAnalyzer(workspaceRoot);
         moduleResolver = new ModuleResolver(workspaceRoot);
         graphBuilder = new DaggerGraphBuilder(scanner, bindingAnalyzer, moduleResolver, workspaceRoot);
 
-        // Component 註冊表和驗證器
-        const componentRegistry = new ComponentRegistry(stubDirectory);
-        const stubValidator = new StubValidator(componentRegistry);
-        const sourcePathManager = new JavaSourcePathManager(workspaceRoot, stubDirectory);
-        const stubCleaner = new StubCleaner(stubDirectory);
+        // [NEW] Auto-configure build tool (Gradle/Maven) for generated sources
+        const buildToolConfigurator = new BuildToolConfigurator(workspaceRoot);
+        buildToolConfigurator.ensureGeneratedSourcesConfigured().then(wasConfigured => {
+            if (wasConfigured) {
+                buildToolConfigurator.showConfigurationMessage(wasConfigured);
+            }
+        });
+
+        // Get generated sources path from build tool configurator
+        const generatedSourcesPath = buildToolConfigurator.getGeneratedSourcesPath();
+
 
         // 註冊新的功能提供者
         const completionProvider = new DaggerCompletionProvider(scanner);
@@ -339,7 +332,7 @@ export function activate(context: vscode.ExtensionContext) {
         // 高级诊断和 CodeAction 提供者
         const advancedDiagnosticsProvider = new AdvancedDiagnosticsProvider(
             workspaceRoot,
-            stubDirectory,
+            generatedSourcesPath,
             scanner,
             bindingAnalyzer,
             moduleResolver
@@ -347,96 +340,27 @@ export function activate(context: vscode.ExtensionContext) {
         const codeActionProvider = new DaggerCodeActionProvider(workspaceRoot, moduleResolver!);
 
         /**
-         * 掃描並生成所有存根
+         * 掃描所有 Dagger Components（不再生成 stub）
          */
-        async function generateAllStubs(forceRegenerate: boolean = false) {
+        async function scanComponents() {
             try {
                 vscode.window.setStatusBarMessage(I18n.t('extension.scanning'), 2000);
 
-                let components: any[];
-                let generatedCount = 0;
+                const components = await scanner!.scan();
 
-                if (forceRegenerate) {
-                    // 強制重新生成所有存根並更新映射
-                    const mappings = await componentRegistry.regenerateAll(scanner!, generator!);
-                    generatedCount = mappings.length;
-                    components = mappings.map(m => m.component);
-                } else {
-                    // 正常生成流程
-                    components = await scanner!.scan();
-
-                    if (components.length === 0) {
-                        vscode.window.showInformationMessage(I18n.t('extension.noComponents'));
-                        return;
-                    }
-
-                    const failedComponents: any[] = [];
-
-                    for (const component of components) {
-                        try {
-                            const stubPath = await generator!.generateStub(component);
-                            if (stubPath) {
-                                componentRegistry.register(component, stubPath);
-                                generatedCount++;
-                            } else {
-                                failedComponents.push(component);
-                            }
-                        } catch (error) {
-                            console.error(`生成存根失敗: ${component.name}`, error);
-                            failedComponents.push(component);
-                        }
-                    }
-
-                    // 如果有失敗的，顯示警告
-                    if (failedComponents.length > 0) {
-                        vscode.window.showWarningMessage(
-                            I18n.t('extension.failed', {
-                                count: failedComponents.length,
-                                names: failedComponents.map(c => c.name).join(', ')
-                            })
-                        );
-                    }
-
-                    // 生成 Hilt 存根（如果專案是 Hilt 專案）
-                    try {
-                        const hiltFiles = await hiltSupport.scanHiltFiles();
-                        for (const hiltFile of hiltFiles) {
-                            try {
-                                const hiltStubPath = await generator!.generateHiltStub(hiltFile);
-                                if (hiltStubPath) {
-                                    generatedCount++;
-                                    console.log(`已生成 Hilt 存根: ${hiltStubPath}`);
-                                }
-                            } catch (error) {
-                                console.error(`生成 Hilt 存根失敗: ${hiltFile}`, error);
-                            }
-                        }
-                    } catch (error) {
-                        console.error('掃描 Hilt 檔案時發生錯誤:', error);
-                    }
+                if (components.length === 0) {
+                    vscode.window.showInformationMessage(I18n.t('extension.noComponents'));
+                    return;
                 }
 
-                // 清理孤兒存根檔案
-                const deletedCount = await stubCleaner.cleanOrphanedStubs(components);
-                if (deletedCount > 0) {
-                    console.log(`已清理 ${deletedCount} 個孤兒存根檔案`);
-                }
-
-                // 確保存根目錄在 Java 源碼路徑中
-                await sourcePathManager.ensureStubDirectoryInSourcePath();
-
-                // 驗證所有存根
-                await stubValidator.validateStubs();
-
+                // Refresh graph panel if available
                 if (graphPanel) {
                     await graphPanel.refresh(true);
                 }
 
-                if (generatedCount > 0) {
-                    vscode.window.showInformationMessage(
-                        I18n.t('extension.generated', { count: generatedCount })
-                    );
-                }
+                vscode.window.showInformationMessage(
+                    I18n.t('extension.generated', { count: components.length })
+                );
             } catch (error) {
                 vscode.window.showErrorMessage(
                     I18n.t('extension.error', { error: String(error) })
@@ -445,16 +369,13 @@ export function activate(context: vscode.ExtensionContext) {
         }
 
         /**
-         * 強制重新載入專案：重新掃描並生成所有存根
+         * 重新載入專案：重新掃描所有 Components
          */
         async function reloadProject() {
             vscode.window.setStatusBarMessage(I18n.t('extension.reloading'), 3000);
 
-            // 清除所有映射
-            componentRegistry.clear();
-
-            // 強制重新生成
-            await generateAllStubs(true);
+            // 重新掃描
+            await scanComponents();
 
             // 刷新所有提供者
             await completionProvider.refreshComponents();
@@ -473,10 +394,10 @@ export function activate(context: vscode.ExtensionContext) {
             vscode.window.setStatusBarMessage(I18n.t('extension.reloaded'), 2000);
         }
 
-        // 重新註冊 generate 命令（現在 scanner 和 generator 已初始化）
+        // 重新註冊 generate 命令（現在更名為 scan）
         const generateCommand = vscode.commands.registerCommand(
             'daggerStubGenerator.generate',
-            () => generateAllStubs(false)
+            () => scanComponents()
         );
 
         // 註冊重新載入專案命令
@@ -485,24 +406,24 @@ export function activate(context: vscode.ExtensionContext) {
             reloadProject
         );
 
-        // 註冊 Go to Generated 命令（用於 CodeLens）
+        // 註冊 Go to Generated 命令（用於 CodeLens）- 現在指向 build tool 生成的檔案
         const goToGeneratedCommand = vscode.commands.registerCommand(
             'daggerStubGenerator.goToGenerated',
             async (component: any) => {
-                const stubClassName = `Dagger${component.name}`;
-                const stubPath = path.join(
-                    stubDirectory,
+                const generatedClassName = `Dagger${component.name}`;
+                const generatedPath = path.join(
+                    generatedSourcesPath,
                     ...component.packageName.split('.'),
-                    `${stubClassName}.java`
+                    `${generatedClassName}.java`
                 );
 
-                if (fs.existsSync(stubPath)) {
-                    const uri = vscode.Uri.file(stubPath);
+                if (fs.existsSync(generatedPath)) {
+                    const uri = vscode.Uri.file(generatedPath);
                     const document = await vscode.workspace.openTextDocument(uri);
                     await vscode.window.showTextDocument(document);
                 } else {
                     vscode.window.showWarningMessage(
-                        I18n.t('extension.stubNotGenerated', { path: stubPath })
+                        I18n.t('extension.stubNotGenerated', { path: generatedPath })
                     );
                 }
             }
@@ -792,19 +713,12 @@ ${providesMethod}
             }
 
             if (config.get<boolean>('autoGenerate', true)) {
-                const components = await scanner!.scanFile(filePath);
-                for (const component of components) {
-                    const stubPath = await generator!.generateStub(component);
-                    if (stubPath) {
-                        componentRegistry.register(component, stubPath);
-                    }
-                }
+                // 只掃描並刷新，不再生成 stub
+                await scanner!.scanFile(filePath);
                 // 刷新提供者
                 await completionProvider.refreshComponents();
                 await definitionProvider.refreshComponents();
                 await codeLensProvider.refreshComponents();
-                // 驗證存根
-                await stubValidator.validateStubs();
                 // 增量更新 TreeView
                 if (treeViewProvider) {
                     await treeViewProvider.incrementalRefresh([filePath]);
@@ -863,10 +777,10 @@ ${providesMethod}
         // 初始分析
         triggerDiagnostics();
 
-        // 啟動時自動生成一次
+        // 啟動時自動掃描一次
         if (config.get<boolean>('autoGenerate', true)) {
-            generateAllStubs(false).then(async () => {
-                // 生成完成後刷新提供者
+            scanComponents().then(async () => {
+                // 掃描完成後刷新提供者
                 completionProvider.refreshComponents();
                 definitionProvider.refreshComponents();
                 codeLensProvider.refreshComponents();
@@ -874,19 +788,17 @@ ${providesMethod}
                 await advancedDiagnosticsProvider.analyze();
             });
         } else {
-            // 即使不自動生成，也執行診斷
+            // 即使不自動掃描，也執行診斷
             setTimeout(async () => {
                 await advancedDiagnosticsProvider.analyze();
             }, 2000);
         }
 
-        // 監聽編譯任務執行（如果可能）
-        // 注意：VS Code 沒有直接的編譯事件，但我們可以在檔案儲存時驗證
+        // 監聽檔案儲存事件
         const saveDisposable = vscode.workspace.onDidSaveTextDocument(async (document) => {
             if (document.languageId === 'java') {
-                // 延遲一下再驗證，給編譯器一些時間
+                // 延遲一下再執行診斷，給編譯器一些時間
                 setTimeout(async () => {
-                    await stubValidator.validateStubs();
                     // 重新執行高級診斷
                     await advancedDiagnosticsProvider.analyze();
                 }, 1000);
@@ -913,7 +825,6 @@ ${providesMethod}
             codeActionDisposable,
             diagnosticsProvider.getDiagnosticCollection(),
             advancedDiagnosticsProvider.getDiagnosticCollection(),
-            stubValidator.getDiagnosticCollection(),
             workspaceReloadDisposable,
             configChangeDisposable,
             saveDisposable

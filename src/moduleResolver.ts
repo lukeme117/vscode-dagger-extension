@@ -1,11 +1,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { ProjectEnvironment } from './projectEnvironment';
 
 export class ModuleResolver {
     private cache: Map<string, string | null> = new Map();
     private importCache: Map<string, string[]> = new Map();
 
-    constructor(private workspaceRoot: string) {}
+    constructor(private workspaceRoot: string) { }
 
     async resolve(
         moduleName: string,
@@ -16,8 +17,13 @@ export class ModuleResolver {
             return this.cache.get(cacheKey) || null;
         }
 
+        const projectEnv = new ProjectEnvironment(this.workspaceRoot);
+        const generatedPaths = projectEnv.getGeneratedSourcePaths();
+
         const searchPaths = [
             path.join(this.workspaceRoot, 'src', 'main', 'java'),
+            path.join(this.workspaceRoot, 'src', 'test', 'java'),
+            ...generatedPaths,
             path.join(this.workspaceRoot, 'src'),
             this.workspaceRoot
         ];

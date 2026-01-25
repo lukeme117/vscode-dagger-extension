@@ -27,6 +27,7 @@ export interface MethodInfo {
     name: string;
     returnType: string;
     parameters: string;  // 參數字串，例如："MainActivity activity" 或 "@Nullable MyObject obj"
+    annotations: string[]; // [NEW] 方法註解，例如 ["@Named(\"Secure\")"]
 }
 
 /**
@@ -244,13 +245,26 @@ export class DaggerComponentScanner {
         // 提取方法（支援跨行和參數）
         const methods: MethodInfo[] = [];
         // 改進的正則表達式：支援跨行、參數、Annotation、以及嵌套泛型 (最多兩層)
-        // 使用 [\s\S] 來匹配包括換行符在內的所有字符
-        const methodRegex = /(\w+(?:\s*<(?:[^<>]+|<[^<>]*>)*>)?(?:\s*\[\])?)\s+(\w+)\s*\(([\s\S]*?)\)\s*;/g;
+        // Group 1: Annotations (preceding return type)
+        // Group 2: Return Type
+        // Group 3: Method Name
+        // Group 4: Parameters
+        const methodRegex = /((?:@[\w.]+(?:\s*\([^)]*\))?\s+)*)(\w+(?:\s*<(?:[^<>]+|<[^<>]*>)*>)?(?:\s*\[\])?)\s+(\w+)\s*\(([\s\S]*?)\)\s*;/g;
         let methodMatch;
         while ((methodMatch = methodRegex.exec(content)) !== null) {
-            const returnType = methodMatch[1].trim();
-            const methodName = methodMatch[2].trim();
-            const parameters = methodMatch[3].trim();
+            const annotationStr = methodMatch[1].trim();
+            const returnType = methodMatch[2].trim();
+            const methodName = methodMatch[3].trim();
+            const parameters = methodMatch[4].trim();
+
+            const annotations: string[] = [];
+            if (annotationStr) {
+                const annotationRegex = /@[\w.]+(?:\s*\([^)]*\))?/g;
+                const matches = annotationStr.match(annotationRegex);
+                if (matches) {
+                    annotations.push(...matches);
+                }
+            }
 
             // 跳過 Factory 介面內的方法（已經單獨提取）
             if (hasFactory && this.isInsideFactoryInterface(content, methodMatch.index)) {
@@ -260,7 +274,8 @@ export class DaggerComponentScanner {
             methods.push({
                 returnType,
                 name: methodName,
-                parameters
+                parameters,
+                annotations // [NEW] Add annotations
             });
         }
 
@@ -346,7 +361,8 @@ export class DaggerComponentScanner {
             return {
                 returnType,
                 name: 'create',
-                parameters
+                parameters,
+                annotations: [] // Factory methods usually don't have qualifiers on return type relevant for this check
             };
         }
 

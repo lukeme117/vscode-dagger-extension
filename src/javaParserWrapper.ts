@@ -36,7 +36,7 @@ function isCstNode(element: any): element is CstNode {
  * 類型守衛：檢查是否為 IToken
  */
 function isToken(element: any): element is IToken {
-    return element && typeof element === 'object' && 'image' in element && !('children' in element);
+    return element && typeof element === 'object' && 'image' in element;
 }
 
 /**
@@ -76,7 +76,14 @@ export class JavaParserWrapper {
             return null;
         }
         try {
-            return javaParser.parse(content) as CstNode;
+            const cst = javaParser.parse(content) as CstNode;
+
+            // [FIX] Unwrap ordinaryCompilationUnit if present
+            if (cst && cst.children && cst.children.ordinaryCompilationUnit) {
+                return cst.children.ordinaryCompilationUnit[0] as CstNode;
+            }
+
+            return cst;
         } catch (error) {
             // 如果解析失敗，返回 null（可能是語法錯誤或非 Java 檔案）
             console.error('Java 解析失敗:', error);
@@ -104,23 +111,34 @@ export class JavaParserWrapper {
 
         // 使用類型斷言，因為我們已經確認是 CstNode
         const packageDeclNode = packageDecl as any;
-        const qualifiedName = packageDeclNode.children?.qualifiedName;
-        if (!qualifiedName || qualifiedName.length === 0) {
-            return '';
+        let identifiers: IToken[] | undefined;
+
+        // 1. Direct Identifier (Common)
+        if (packageDeclNode.children?.Identifier) {
+            identifiers = packageDeclNode.children.Identifier;
         }
 
-        const qn = qualifiedName[0];
-        if (!isCstNode(qn)) {
-            return '';
+        // 2. Qualified Name
+        else if (packageDeclNode.children?.qualifiedName) {
+            const qn = packageDeclNode.children.qualifiedName[0] as any;
+            if (isCstNode(qn) && qn.children?.Identifier) {
+                identifiers = qn.children.Identifier;
+            }
         }
 
-        // 提取套件名稱的 tokens
-        const identifiers = qn.children?.Identifier;
+        // 3. Name
+        else if (packageDeclNode.children?.name) {
+            const nameNode = packageDeclNode.children.name[0] as any;
+            if (isCstNode(nameNode) && nameNode.children?.Identifier) {
+                identifiers = nameNode.children.Identifier;
+            }
+        }
+
         if (!identifiers || identifiers.length === 0) {
             return '';
         }
 
-        return identifiers.filter(isToken).map((id) => id.image).join('.');
+        return identifiers.filter(isToken).map((id: IToken) => id.image).join('.');
     }
 
     /**
@@ -146,16 +164,57 @@ export class JavaParserWrapper {
             const interfaceDecl = typeDeclNode.children?.interfaceDeclaration;
 
             if (classDecl && classDecl.length > 0 && isCstNode(classDecl[0])) {
-                const classNode = classDecl[0];
-                const identifier = classNode.children?.Identifier;
+                const classNode = classDecl[0] as any;
+
+                // [FIX] Look for identifier in multiple possible locations
+                // 1. Direct Identifier (older parser versions)
+                let identifier = classNode.children?.Identifier;
+
+                // 2. normalClassDeclaration (java-parser CST structure)
+                if (!identifier && classNode.children?.normalClassDeclaration) {
+                    const normalClass = classNode.children.normalClassDeclaration[0] as any;
+                    if (normalClass && normalClass.children) {
+                        identifier = normalClass.children.typeIdentifier?.[0]?.children?.Identifier;
+                        if (!identifier) {
+                            identifier = normalClass.children.Identifier;
+                        }
+                    }
+                }
+
+                // 3. typeIdentifier (newer parser versions)
+                if (!identifier && classNode.children?.typeIdentifier) {
+                    const typeId = classNode.children.typeIdentifier[0] as any;
+                    identifier = typeId?.children?.Identifier;
+                }
+
                 if (identifier && identifier.length > 0 && isToken(identifier[0])) {
                     return identifier[0].image;
                 }
             }
 
             if (interfaceDecl && interfaceDecl.length > 0 && isCstNode(interfaceDecl[0])) {
-                const interfaceNode = interfaceDecl[0];
-                const identifier = interfaceNode.children?.Identifier;
+                const interfaceNode = interfaceDecl[0] as any;
+
+                // [FIX] Look for identifier in multiple possible locations
+                let identifier = interfaceNode.children?.Identifier;
+
+                // normalInterfaceDeclaration
+                if (!identifier && interfaceNode.children?.normalInterfaceDeclaration) {
+                    const normalInterface = interfaceNode.children.normalInterfaceDeclaration[0] as any;
+                    if (normalInterface && normalInterface.children) {
+                        identifier = normalInterface.children.typeIdentifier?.[0]?.children?.Identifier;
+                        if (!identifier) {
+                            identifier = normalInterface.children.Identifier;
+                        }
+                    }
+                }
+
+                // typeIdentifier
+                if (!identifier && interfaceNode.children?.typeIdentifier) {
+                    const typeId = interfaceNode.children.typeIdentifier[0] as any;
+                    identifier = typeId?.children?.Identifier;
+                }
+
                 if (identifier && identifier.length > 0 && isToken(identifier[0])) {
                     return identifier[0].image;
                 }
@@ -196,7 +255,7 @@ export class JavaParserWrapper {
                     const annotation = modifierNode.children?.annotation;
                     if (annotation && annotation.length > 0 && isCstNode(annotation[0])) {
                         const name = this.getAnnotationName(annotation[0]);
-                        if (name === annotationName || name.endsWith(`.${annotationName}`)) {
+                        if (name && (name === annotationName || name.endsWith(`.${annotationName}`))) {
                             return true;
                         }
                     }
@@ -210,35 +269,65 @@ export class JavaParserWrapper {
     /**
      * 獲取註解名稱
      */
-    static getAnnotationName(annotation: CstNode): string {
-        const annotationName = annotation.children?.annotationName;
-        if (!annotationName || annotationName.length === 0) {
-            return '';
+    /**
+     * 獲取註解名稱 (包含值)
+     */
+    static getAnnotationName(annotationNode: any): string | null {
+        if (!annotationNode || !annotationNode.children) {
+            return null;
         }
 
-        const annotationNameNode = annotationName[0];
-        if (!isCstNode(annotationNameNode)) {
-            return '';
+        const typeName = annotationNode.children.typeName;
+        if (!typeName || typeName.length === 0) {
+            return null;
         }
 
-        // 使用類型斷言處理複雜的 CST 結構
-        const annotationNameNodeTyped = annotationNameNode as any;
-        const qn = annotationNameNodeTyped.children?.qualifiedName;
-        if (!qn || qn.length === 0) {
-            return '';
+        const nameIdentifier = typeName[0].children.Identifier;
+        if (!nameIdentifier || nameIdentifier.length === 0) {
+            return null;
         }
 
-        const qnNode = qn[0];
-        if (!isCstNode(qnNode)) {
-            return '';
+        let name = nameIdentifier[0].image;
+
+        // [FIX] Extract value if present (e.g. @Named("Secure"))
+        if (annotationNode.children.elementValuePairs) {
+            // For @Annotation(key=value)
+            // simplified for now
+        } else if (annotationNode.children.elementValue) {
+            // For @Named("Value") - Single Element Annotation
+            const valNode = annotationNode.children.elementValue[0];
+            // Extract literal value
+            // Recursively find Literal
+            const literal = this.findLiteral(valNode);
+            if (literal) {
+                name += `(${literal})`;
+            }
+        } else if (annotationNode.children.literal) {
+            // Direct literal? Check grammar.
+            // Usually it's annotation -> ( typeName ) ( elementValue )?
         }
 
-        const identifiers = qnNode.children?.Identifier;
-        if (!identifiers || identifiers.length === 0) {
-            return '';
-        }
+        // Also check for NormalAnnotation arguments
+        // This parser wrapper seems to rely on a specific CST structure.
+        // Let's look at how we can get the raw image if possible, or construct it.
+        // Getting raw text from range is safest if we had the source. 
+        // We don't have source passed here easily unless we change signature.
+        // Let's try to find value node images.
 
-        return identifiers.filter(isToken).map((id) => id.image).join('.');
+        return name;
+    }
+
+    private static findLiteral(node: any): string | null {
+        if (!node) return null;
+        if (node.children) {
+            if (node.children.elementValue) return this.findLiteral(node.children.elementValue[0]);
+            if (node.children.conditionalExpression) return this.findLiteral(node.children.conditionalExpression[0]);
+            if (node.children.primary) return this.findLiteral(node.children.primary[0]);
+            if (node.children.primaryPrefix) return this.findLiteral(node.children.primaryPrefix[0]);
+            if (node.children.literal) return this.findLiteral(node.children.literal[0]);
+            if (node.children.StringLiteral) return node.children.StringLiteral[0].image;
+        }
+        return null;
     }
 
     /**
@@ -293,8 +382,8 @@ export class JavaParserWrapper {
     /**
      * 提取介面的方法
      */
-    static extractInterfaceMethods(cst: CstNode | null): Array<{ name: string; returnType: string; parameters: string }> {
-        const methods: Array<{ name: string; returnType: string; parameters: string }> = [];
+    static extractInterfaceMethods(cst: CstNode | null): Array<{ name: string; returnType: string; parameters: string; annotations: string[] }> {
+        const methods: Array<{ name: string; returnType: string; parameters: string; annotations: string[] }> = [];
 
         if (!cst || !cst.children) {
             return methods;
@@ -370,6 +459,37 @@ export class JavaParserWrapper {
                                 ? this.typeToString(result[0])
                                 : 'void';
 
+                            // Extract annotations
+                            const annotations: string[] = [];
+                            const modifiers = methodTyped.children?.interfaceMethodModifier;
+                            if (modifiers) {
+                                for (const modifier of modifiers) {
+                                    if (isCstNode(modifier)) {
+                                        const modifierTyped = modifier as any;
+                                        const annotation = modifierTyped.children?.annotation;
+                                        if (annotation && annotation.length > 0 && isCstNode(annotation[0])) {
+                                            const name = this.getAnnotationName(annotation[0]);
+                                            // TODO: Extract value if needed? For now we just need the name or full string?
+                                            // Scanner expects full string like "@Named("Secure")" for consistency with Regex?
+                                            // Or simplified? The diagnostic logic will parse it.
+                                            // Let's reconstruct valid string: "@Name"
+                                            // Attributes? extractAnnotationAttributes gives map.
+                                            // Let's try to reconstruct simple string, or just passing name might be insufficient if value matters.
+                                            // Reconstruct logic:
+                                            let annStr = `@${name}`;
+                                            const attributes = this.extractAnnotationAttributes(annotation[0]);
+                                            if (Object.keys(attributes).length > 0) {
+                                                // Simplified handling for "value" or default
+                                                if (attributes['value']) {
+                                                    annStr += `(${attributes['value']})`; // value usually has quotes
+                                                }
+                                            }
+                                            annotations.push(annStr);
+                                        }
+                                    }
+                                }
+                            }
+
                             const formalParameterList = methodDeclNodeTyped.children?.formalParameterList;
                             const parameters = formalParameterList && formalParameterList.length > 0 && isCstNode(formalParameterList[0])
                                 ? this.parametersToString(formalParameterList[0])
@@ -379,7 +499,8 @@ export class JavaParserWrapper {
                                 methods.push({
                                     name: methodName,
                                     returnType,
-                                    parameters
+                                    parameters,
+                                    annotations
                                 });
                             }
                         }
@@ -642,7 +763,7 @@ export class JavaParserWrapper {
                             // We don't have list of all qualifiers, but user wants @Named support principally.
                             // Pass all annotations? Or filter?
                             // Let's pass the first likely Qualifier.
-                            if (annotationName === 'Named' || annotationName.endsWith('.Named') || annotationName.includes('Qualifier')) {
+                            if (annotationName && (annotationName === 'Named' || annotationName.endsWith('.Named') || annotationName.includes('Qualifier'))) {
                                 qualifier = 'Named'; // Standardize or keep name? Keep name.
                                 // Extract value
                                 const attributes = this.extractAnnotationAttributes(annotation[0]);
@@ -776,13 +897,37 @@ export class JavaParserWrapper {
             return null;
         }
 
-        // 字串字面量
+        const elementValueTyped = elementValue as any;
+
+        // 1. Array Initializer (Check FIRST)
+        const elementValueArrayInitializer = elementValueTyped.children?.elementValueArrayInitializer;
+        if (elementValueArrayInitializer && elementValueArrayInitializer.length > 0) {
+            const initializer = elementValueArrayInitializer[0] as any;
+            const elementValueList = initializer.children?.elementValueList;
+            if (elementValueList && elementValueList.length > 0) {
+                const values: any[] = [];
+                const list = elementValueList[0] as any;
+                const elements = list.children?.elementValue;
+                if (elements) {
+                    for (const elem of elements) {
+                        const val = this.extractAnnotationValue(elem);
+                        if (val !== null) {
+                            values.push(val);
+                        }
+                    }
+                }
+                return values;
+            }
+            return []; // Empty array
+        }
+
+        // 2. String Literal
         const stringLiteral = elementValue.children.stringLiteral;
         if (stringLiteral && stringLiteral.length > 0 && isToken(stringLiteral[0])) {
             return stringLiteral[0].image;
         }
 
-        // 數字字面量
+        // 3. Numeric Literal
         const numericLiteral = elementValue.children.numericLiteral;
         if (numericLiteral && numericLiteral.length > 0 && isToken(numericLiteral[0])) {
             return numericLiteral[0].image;
@@ -795,8 +940,15 @@ export class JavaParserWrapper {
         }
 
         // 類別字面量（如 Module.class）
-        const elementValueTyped = elementValue as any;
-        const classLiteral = elementValueTyped.children?.classLiteral;
+
+
+        let classLiteral = elementValueTyped.children?.classLiteral;
+
+        // [FIX] recursive search for classLiteral if hidden in conditionalExpression
+        if (!classLiteral && elementValueTyped.children?.conditionalExpression) {
+            classLiteral = this.findNodeRecursive(elementValueTyped, 'classLiteral');
+        }
+
         if (classLiteral && classLiteral.length > 0 && isCstNode(classLiteral[0])) {
             const classLiteralNode = classLiteral[0];
             const classLiteralNodeTyped = classLiteralNode as any;
@@ -804,6 +956,8 @@ export class JavaParserWrapper {
             if (typeName && typeName.length > 0 && isCstNode(typeName[0])) {
                 const typeNameNode = typeName[0];
                 const typeNameNodeTyped = typeNameNode as any;
+
+                // Case 1: Qualified Name (e.g. com.example.Module)
                 const qualifiedName = typeNameNodeTyped.children?.qualifiedName;
                 if (qualifiedName && qualifiedName.length > 0 && isCstNode(qualifiedName[0])) {
                     const qualifiedNameNode = qualifiedName[0];
@@ -813,24 +967,40 @@ export class JavaParserWrapper {
                         return identifiers.filter(isToken).map((id: IToken) => id.image).join('.') + '.class';
                     }
                 }
-            }
-        }
 
-        // 陣列初始化
-        const elementValueArrayInitializer = elementValueTyped.children?.elementValueArrayInitializer;
-        if (elementValueArrayInitializer && elementValueArrayInitializer.length > 0 && isCstNode(elementValueArrayInitializer[0])) {
-            const elementValueArrayInitializerNode = elementValueArrayInitializer[0];
-            const elementValueArrayInitializerNodeTyped = elementValueArrayInitializerNode as any;
-            const elementValueList = elementValueArrayInitializerNodeTyped.children?.elementValueList;
-            if (elementValueList && elementValueList.length > 0 && isCstNode(elementValueList[0])) {
-                const elementValueListNode = elementValueList[0];
-                const elementValueListNodeTyped = elementValueListNode as any;
-                const elementValues = elementValueListNodeTyped.children?.elementValue;
-                if (elementValues) {
-                    return elementValues.filter(isCstNode).map((ev: CstNode) => this.extractAnnotationValue(ev));
+                // Case 2: Direct Attributes (e.g. Identifier) - FIX for simple class names
+                // TypeName -> Identifier
+                const identifiers = typeNameNodeTyped.children?.Identifier;
+                if (identifiers && identifiers.length > 0) {
+                    return identifiers.filter(isToken).map((id: IToken) => id.image).join('.') + '.class';
+                }
+            }
+        } else {
+            // [FIX] Handle Primary Expression (PrimaryPrefix + PrimarySuffix [.class])
+            const primary = this.findNodeRecursive(elementValueTyped, 'primary');
+            if (primary && primary.length > 0) {
+                const prim = primary[0] as any;
+                if (prim.children?.primarySuffix) {
+                    // Check if any suffix is classLiteralSuffix
+                    const hasClassSuffix = prim.children.primarySuffix.some((suffix: any) => suffix.children?.classLiteralSuffix);
+                    if (hasClassSuffix && prim.children.primaryPrefix) {
+                        const prefix = prim.children.primaryPrefix[0] as any;
+                        // Extract name from fqnOrRefType or literal
+                        if (prefix.children?.fqnOrRefType) {
+                            const fqn = prefix.children.fqnOrRefType[0] as any;
+                            // Extract all identifiers recursively from fqnOrRefType
+                            const identifiers = this.findTokensRecursive(fqn, 'Identifier');
+                            if (identifiers && identifiers.length > 0) {
+                                return identifiers.map(id => id.image).join('.') + '.class';
+                            }
+                        }
+                    }
                 }
             }
         }
+
+
+
 
         return null;
     }
@@ -861,10 +1031,18 @@ export class JavaParserWrapper {
                 continue;
             }
 
-            const interfaceModifiers = typeDeclNode.children?.interfaceModifier;
-            if (!interfaceModifiers) {
+            const interfaceNode = interfaceDecl[0] as any;
+            let modifiers = interfaceNode.children?.interfaceModifier;
+
+            if (!modifiers && interfaceNode.children?.normalInterfaceDeclaration) {
+                const normalInterface = interfaceNode.children.normalInterfaceDeclaration[0] as any;
+                modifiers = normalInterface.children?.interfaceModifier;
+            }
+
+            if (!modifiers) {
                 continue;
             }
+            const interfaceModifiers = modifiers;
 
             for (const modifier of interfaceModifiers) {
                 if (!isCstNode(modifier)) {
@@ -874,8 +1052,10 @@ export class JavaParserWrapper {
                 const annotation = modifierTyped.children?.annotation;
                 if (annotation && annotation.length > 0 && isCstNode(annotation[0])) {
                     const annotationName = this.getAnnotationName(annotation[0]);
-                    if (annotationName === 'Component' || annotationName.endsWith('.Component')) {
+                    if (annotationName && (annotationName === 'Component' || annotationName.endsWith('.Component') || annotationName === 'Subcomponent' || annotationName.endsWith('.Subcomponent'))) {
+                        // console.log('Found Component Annotation:', annotationName);
                         const attributes = this.extractAnnotationAttributes(annotation[0]);
+                        // console.log('Component Attributes:', JSON.stringify(attributes, null, 2));
                         const modulesValue = attributes['modules'] || attributes['value'];
 
                         if (modulesValue) {
@@ -891,6 +1071,7 @@ export class JavaParserWrapper {
                                 modules.push(moduleName);
                             }
                         }
+                        // console.log('Extracted Modules:', modules);
                     }
                 }
             }
@@ -918,27 +1099,35 @@ export class JavaParserWrapper {
             if (!isCstNode(typeDecl)) {
                 continue;
             }
-            // 使用類型斷言處理複雜的 CST 結構
             const typeDeclNode = typeDecl as any;
+
+            // Check for Interface Declaration
             const interfaceDecl = typeDeclNode.children?.interfaceDeclaration;
-            if (!interfaceDecl || interfaceDecl.length === 0) {
+            let modifiers: any[] = [];
+
+            if (interfaceDecl && interfaceDecl.length > 0) {
+                const interfaceNode = interfaceDecl[0] as any;
+                modifiers = interfaceNode.children?.interfaceModifier || [];
+            } else {
+                // Maybe it's a class?
+                modifiers = typeDeclNode.children?.classModifier || [];
+                // Note: Original code looked for interfaceModifier on typeDecl, which was likely wrong
+            }
+
+            if (!modifiers || modifiers.length === 0) {
                 continue;
             }
 
-            const interfaceModifiers = typeDeclNode.children?.interfaceModifier;
-            if (!interfaceModifiers) {
-                continue;
-            }
-
-            for (const modifier of interfaceModifiers) {
+            for (const modifier of modifiers) {
                 if (!isCstNode(modifier)) {
                     continue;
                 }
+
                 const modifierTyped = modifier as any;
                 const annotation = modifierTyped.children?.annotation;
                 if (annotation && annotation.length > 0 && isCstNode(annotation[0])) {
                     const annotationName = this.getAnnotationName(annotation[0]);
-                    if (annotationName === 'Component' || annotationName.endsWith('.Component')) {
+                    if (annotationName && (annotationName === 'Component' || annotationName.endsWith('.Component') || annotationName === 'Subcomponent' || annotationName.endsWith('.Subcomponent'))) {
                         const attributes = this.extractAnnotationAttributes(annotation[0]);
                         const depsValue = attributes['dependencies'];
 
@@ -959,7 +1148,55 @@ export class JavaParserWrapper {
                 }
             }
         }
-
         return dependencies;
+    }
+
+    static findNodeRecursive(node: CstNode, targetKey: string, depth: number = 0): any[] | null {
+        if (depth > 20) return null; // Avoid infinite recursion
+
+        if (node.children && node.children[targetKey]) {
+            return node.children[targetKey];
+        }
+
+        if (node.children) {
+            for (const key of Object.keys(node.children)) {
+                const children = node.children[key];
+                if (children && children.length > 0) {
+                    for (const child of children) {
+                        if (isCstNode(child)) {
+                            const found = this.findNodeRecursive(child, targetKey, depth + 1);
+                            if (found) return found;
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    static findTokensRecursive(node: CstNode, tokenName: string, depth: number = 0): IToken[] {
+        const found: IToken[] = [];
+        if (depth > 20) return found;
+
+        if (node.children) {
+            // Check direct children
+            if (node.children[tokenName]) {
+                found.push(...(node.children[tokenName] as any as IToken[]).filter(isToken));
+            }
+
+            // Recurse
+            for (const key of Object.keys(node.children)) {
+                if (key === tokenName) continue; // Already handled
+                const children = node.children[key];
+                if (children) {
+                    for (const child of children) {
+                        if (isCstNode(child)) {
+                            found.push(...this.findTokensRecursive(child, tokenName, depth + 1));
+                        }
+                    }
+                }
+            }
+        }
+        return found;
     }
 }

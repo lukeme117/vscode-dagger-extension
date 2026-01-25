@@ -1,5 +1,55 @@
 # Changelog
 
+## [2.4.6] - 2026-01-24
+
+### ✨ New Features
+
+- **Build Tool Auto-Configuration**:
+  - Automatic detection of Gradle (Groovy/Kotlin DSL) and Maven build tools
+  - Auto-configure generated sources paths in VS Code Java project settings
+  - Support for custom sourceSets and build configurations
+  - Smart path resolution for annotation processor outputs
+  - User-friendly notification when configuration is updated
+
+- **CSpell Integration**:
+  - Added spell checking support for Dagger-specific terminology
+  - Custom dictionary for Dagger annotations and concepts
+  - Prevents false positives in spell checking for Dagger code
+
+- **Project Environment Detection**:
+  - Enhanced project environment analysis
+  - Better support for different build tool configurations
+  - Improved generated sources path detection
+
+### 🔧 Improvements
+
+- **Java Parser Wrapper**:
+  - Major enhancements to AST parsing capabilities
+  - Better handling of complex Java syntax
+  - Improved error recovery and fallback mechanisms
+  - More robust annotation extraction
+
+- **Binding Analyzer**:
+  - Significant refactoring for better maintainability
+  - Improved binding detection accuracy
+  - Enhanced module resolution logic
+  - Better handling of edge cases
+
+- **Code Quality**:
+  - Improved null safety checks
+  - Better error handling throughout the codebase
+  - Enhanced type guards and validation
+  - Code cleanup and optimization
+
+### 🐛 Bug Fixes
+
+- Fixed null pointer exceptions in annotation parsing
+- Improved handling of missing annotation names
+- Enhanced error messages for better debugging
+- Fixed edge cases in module resolution
+
+---
+
 ## [2.4.5] - 2026-01-24
 
 ### ✨ New Features

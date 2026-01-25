@@ -176,7 +176,35 @@ export class AdvancedDiagnosticsProvider {
                     continue;
                 }
 
-                requiredTypes.add(method.returnType);
+                // [FIX] Support Qualifiers
+                let qualifier: string | undefined;
+                let qualifierValue: string | undefined;
+
+                if (method.annotations) {
+                    for (const ann of method.annotations) {
+                        // ann is like "@Named("Secure")" or "@MyQualifier"
+                        const match = ann.match(/@(\w+)(?:\s*\(([^)]*)\))?/);
+                        if (match) {
+                            const name = match[1];
+                            const value = match[2] ? match[2].replace(/"/g, '').trim() : undefined;
+
+                            // Check if it's a known qualifier (Named or anything else?)
+                            // For now assume all annotations on provision methods are potential qualifiers
+                            // In reality, should check against list or meta-annotations.
+                            // But usually Provision methods have constraints.
+                            if (name === 'Named' || name.endsWith('Named') || name.includes('Qualifier')) {
+                                qualifier = name;
+                                if (qualifier.endsWith('Named')) qualifier = 'Named'; // Normalize
+                                qualifierValue = value;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                // Construct key
+                const key = this.makeKey(method.returnType, qualifier, qualifierValue);
+                requiredTypes.add(key);
             }
 
             // 注意: Component 方法的參數 (例如 inject(MainActivity activity) 或 subcomponent(Module m))
@@ -250,9 +278,21 @@ export class AdvancedDiagnosticsProvider {
                             new vscode.Position(line, 200)
                         );
 
+                        // [ENHANCED] Build message with hints about available alternatives
+                        let message = I18n.t('diagnostics.missingBinding', { type: requiredType });
+
+                        // Find if there are similar bindings (same type, different qualifier)
+                        const simpleReqType = this.extractSimpleName(requiredType.split('@')[0]);
+                        const alternativeBindings = await this.findAlternativeBindings(availableBindings, simpleReqType);
+
+                        if (alternativeBindings.length > 0) {
+                            const altKeys = alternativeBindings.map(b => this.getBindingKey(b));
+                            message += `\n\nHint: Found similar bindings with different qualifiers:\n  - ${altKeys.join('\n  - ')}`;
+                        }
+
                         const error: DiagnosticError = {
                             type: DiagnosticErrorType.MissingBinding,
-                            message: I18n.t('diagnostics.missingBinding', { type: requiredType }),
+                            message,
                             filePath,
                             line,
                             range,
@@ -589,13 +629,20 @@ export class AdvancedDiagnosticsProvider {
     }
 
     /**
-     * 获取绑定的唯一键（类型 + qualifier）
+     * 获取绑定的唯一键（类型 + qualifier + value）
      */
     private getBindingKey(binding: BindingInfo): string {
-        if (binding.qualifier) {
-            return `${binding.type}@${binding.qualifier}`;
+        return this.makeKey(binding.type, binding.qualifier, binding.qualifierValue);
+    }
+
+    private makeKey(type: string, qualifier?: string, value?: string): string {
+        if (qualifier) {
+            if (value) {
+                return `${type}@${qualifier}(${value})`;
+            }
+            return `${type}@${qualifier}`;
         }
-        return binding.type;
+        return type;
     }
 
     /**
@@ -650,6 +697,16 @@ export class AdvancedDiagnosticsProvider {
      */
     private extractSimpleName(fullName: string): string {
         return fullName.split('.').pop() || fullName;
+    }
+
+    /**
+     * Find bindings of the same type but with different qualifiers
+     */
+    private async findAlternativeBindings(allBindings: BindingInfo[], simpleTypeName: string): Promise<BindingInfo[]> {
+        return allBindings.filter(b => {
+            const bindingSimpleName = this.extractSimpleName(b.type);
+            return bindingSimpleName === simpleTypeName;
+        });
     }
 
     /**

@@ -1,6 +1,6 @@
 # Google Dagger Stub Generator - VS Code Extension
 
-[![Version](https://img.shields.io/badge/version-2.4.5-blue.svg)](https://github.com/lukeme117/vscode-dagger-extension)
+[![Version](https://img.shields.io/badge/version-2.4.6-blue.svg)](https://github.com/lukeme117/vscode-dagger-extension)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 ## 📋 Introduction
@@ -27,6 +27,8 @@ When you use `DaggerConfigComponent.create()`, the IDE shows an error because th
 - **🛡️ Safety Mechanism**: Intelligently distinguishes between Google Dagger and Spring Boot's `@Component` annotations
 - **🌐 Internationalization**: Full support for English and Traditional Chinese with instant language switching
 - **📝 Code Snippets**: Quick templates with bilingual educational comments for Module, Component, Subcomponent, @Provides, and @Binds
+- **🔧 Build Tool Auto-Configuration**: Automatically detects Gradle/Maven and configures generated sources paths in VS Code settings
+- **✍️ Spell Checking**: CSpell integration with custom Dagger dictionary to prevent false positives
 
 ### 🧭 Navigation & Code Intelligence
 
@@ -228,10 +230,24 @@ You can configure the following options in VS Code settings (`settings.json`):
 ### Automatic Mode (Recommended)
 
 After the extension starts, it will automatically:
-1. Scan all `@Component` and `@Subcomponent` interfaces in your project
-2. Generate corresponding stub classes
-3. Monitor file changes and automatically update
-4. Provide hover information, navigation, and tree view
+1. **Detect build tool** (Gradle/Maven) and configure generated sources paths
+2. Scan all `@Component` and `@Subcomponent` interfaces in your project
+3. Generate corresponding stub classes
+4. Monitor file changes and automatically update
+5. Provide hover information, navigation, and tree view
+
+### Build Tool Auto-Configuration
+
+The extension automatically detects your project's build tool (Gradle or Maven) and configures the generated sources paths in VS Code's Java project settings:
+
+- **Gradle**: Detects `build.gradle` or `build.gradle.kts` and configures:
+  - `build/generated/sources/annotationProcessor/java/main`
+  - Custom sourceSets from your build configuration
+- **Maven**: Detects `pom.xml` and configures:
+  - `target/generated-sources/annotations`
+  - Custom source paths from build configuration
+
+When configuration is updated, you'll receive a notification with an option to reload the window.
 
 ### Manual Commands
 
